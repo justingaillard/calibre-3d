@@ -123,7 +123,7 @@ export function perlage(size = 1024): FinishMaps {
     const py = v - by
     const d = Math.hypot(px, py) / r
     // bord de l'empreinte légèrement relevé : fait apparaître les écailles
-    const rim = Math.max(0, d - 0.88) * 0.3
+    const rim = Math.max(0, d - 0.9) * 0.12
     return {
       dx: -py,
       dy: px,

@@ -3,6 +3,8 @@ import { Viewer } from './scene/Viewer'
 import { watchById } from './watches'
 import { ControlBar } from './ui/ControlBar'
 import { SidePanel } from './ui/SidePanel'
+import { ToolDock } from './ui/ToolDock'
+import { FlowLegend, PartCard, TourCard } from './ui/Cards'
 import { useViewer } from './store'
 import { ticker } from './audio/ticker'
 
@@ -33,6 +35,7 @@ export function App() {
         e.preventDefault()
         s.set({ playing: !s.playing })
       } else if (e.key === 'ArrowRight' || e.key === '.') s.set({ stepCount: s.stepCount + 1, playing: false })
+      else if (e.key === 'Escape') s.set({ selected: null, isolate: null })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -55,6 +58,10 @@ export function App() {
         Faites tourner la montre en la faisant glisser · pincez ou molette pour zoomer
       </div>
       <SidePanel def={def} />
+      <PartCard />
+      <FlowLegend />
+      <TourCard />
+      <ToolDock />
       <ControlBar />
     </div>
   )

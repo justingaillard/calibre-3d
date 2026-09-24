@@ -51,6 +51,12 @@ export function screwGeometry(r = 0.55, h = 0.24, slot = 0.11) {
   return merge([core, top])
 }
 
+const area = (p: Poly) => {
+  let a = 0
+  for (let i = 0; i < p.length; i++) a += p[i][0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * p[i][1]
+  return a / 2
+}
+
 // ---------------------------------------------------------------- arbres
 
 export function staffGeometry(z0: number, z1: number, r = 0.085) {
@@ -355,8 +361,10 @@ export function palletFork(g: EscapementGeometry, level: [number, number]) {
   body = difference(body, [[[-0.085, slotY - 0.13], [0.085, slotY - 0.13], [0.085, slotY + 1], [-0.085, slotY + 1]], entry, exit])
   body = open(body, 0.04).map((p) => simplify(p, 0.0015, 0.012))
   const bodyG = extrude(toShapes(body, [circle(0, 0, 0.08, 16)]), level[0] + 0.1, level[1] + 0.08, { bevel: 0.03 })
-  const entryG = extrude(toShapes([entry]), level[0] - 0.04, level[1] + 0.1, {})
-  const exitG = extrude(toShapes([exit]), level[0] - 0.04, level[1] + 0.1, {})
+  // les palettes sont décrites dans un ordre quelconque : on les oriente en « plein »
+  const solid = (p: Pt[]) => (area(p) < 0 ? [...p].reverse() : p)
+  const entryG = extrude(toShapes([solid(entry)]), level[0] - 0.04, level[1] + 0.1, {})
+  const exitG = extrude(toShapes([solid(exit)]), level[0] - 0.04, level[1] + 0.1, {})
   return { body: bodyG, stones: merge([entryG, exitG]) }
 }
 

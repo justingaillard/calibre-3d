@@ -13,6 +13,9 @@ import { buildBridges } from './geometry/bridges'
 import * as P from './geometry/parts'
 import { circle, extrude, lathe, merge, simplify, toShapes } from './geometry/shapes'
 import { engravingTexture } from './textures'
+import { COMMON_PARTS, buildChains, buildFlow, type Chain, type FlowEdge } from '../engine/flow'
+import { type Look, applyLook } from './appearance'
+import { buildFlowArrows } from './flowArrows'
 
 export interface PartRef {
   id: string
@@ -21,17 +24,24 @@ export interface PartRef {
   objects: THREE.Object3D[]
 }
 
-export type VisibilityGroup = 'dial' | 'hands' | 'rotor' | 'bridges' | 'plate'
-
 export interface MovementModel {
   root: THREE.Group
-  update(state: MovementState): void
+  update(state: MovementState, time: number): void
   parts: Map<string, PartRef>
-  groups: Record<VisibilityGroup, THREE.Object3D[]>
-  /** Points d'intérêt (repère mouvement). */
+  flow: FlowEdge[]
+  chains: Chain[]
+  /** Points d'intérêt (repère mouvement, vue éclatée comprise). */
   points: { center: THREE.Vector3; escapement: THREE.Vector3; balance: THREE.Vector3 }
-  /** Rend « fantômes » (verre dépoli) toutes les pièces sauf celles listées ; null = tout plein. */
-  setGhost(keep: Set<string> | null): void
+  /** Centre et rayon d'une pièce (repère mouvement, vue éclatée comprise). */
+  partBounds(id: string): { center: THREE.Vector3; radius: number } | null
+  /** Rendu de chaque pièce : plein, fantôme, teinté, masqué. */
+  setLooks(lookOf: (part: PartRef) => Look): void
+  /** Vue éclatée 0 → 1 : les pièces s'écartent le long de leurs axes, par couches. */
+  setExplode(e: number): void
+  explodeHeight(e: number): number
+  /** Niveau du milieu de la pile éclatée (pour cadrer). */
+  explodeCenter(e: number): number
+  showFlow(visible: boolean, highlight?: string | null, partVisible?: (id: string) => boolean): void
   dispose(): void
 }
 
@@ -47,7 +57,6 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   root.name = def.id
   const disposables: THREE.BufferGeometry[] = []
   const parts = new Map<string, PartRef>()
-  const groups: Record<VisibilityGroup, THREE.Object3D[]> = { dial: [], hands: [], rotor: [], bridges: [], plate: [] }
 
   const mesh = (g: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], parent: THREE.Object3D = root) => {
     disposables.push(g)
@@ -57,8 +66,9 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     parent.add(m)
     return m
   }
-  const register = (id: string, info: PartInfo, sub: Subassembly, ...objs: THREE.Object3D[]) => {
-    const ref = parts.get(id) ?? { id, info, subassembly: sub, objects: [] }
+  const register = (id: string, info: PartInfo | null, sub: Subassembly | null, ...objs: THREE.Object3D[]) => {
+    const common = COMMON_PARTS[id]
+    const ref = parts.get(id) ?? { id, info: info ?? common.info, subassembly: sub ?? common.subassembly, objects: [] }
     ref.objects.push(...objs)
     parts.set(id, ref)
     for (const o of objs) o.traverse((c) => (c.userData.partId = id))
@@ -68,13 +78,24 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const bridges = buildBridges(cm)
   const t2 = performance.now()
   const holderTop = new Map<string, number>()
-  for (const b of bridges) for (const p of b.pivots) holderTop.set(p.id, b.def.level[1])
+  const holderBridge = new Map<string, string>()
+  for (const b of bridges)
+    for (const p of b.pivots) {
+      holderTop.set(p.id, b.def.level[1])
+      holderBridge.set(p.id, b.def.id)
+    }
+  /** Objets à rattacher à un pont (pierres serties) une fois celui-ci enregistré. */
+  const bridgeExtras = new Map<string, THREE.Object3D[]>()
+  const attachToBridge = (pivot: string, obj: THREE.Object3D) => {
+    const b = holderBridge.get(pivot)
+    if (!b) return
+    bridgeExtras.set(b, [...(bridgeExtras.get(b) ?? []), obj])
+  }
 
   // ------------------------------------------------------------ platine
   const [pl0, pl1] = def.plate.level
   const plate = mesh(extrude(toShapes([circle(0, 0, R, 256)]), pl0, pl1, { bevel: 0.1 }), [M.rhodiumPerlage, M.rhodiumPolished])
-  register('platine', { fr: 'Platine', role: "Plaque de base du mouvement : tous les ponts et mobiles s'y appuient. Côté ponts, elle est décorée de perlage.", material: 'Maillechort rhodié' }, 'bati', plate)
-  groups.plate.push(plate)
+  register('platine', null, null, plate)
 
   // ------------------------------------------------------------ mobiles
   const arborGroups: { g: THREE.Group; index: number }[] = []
@@ -166,7 +187,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
         case 'escape-wheel': {
           const eg = cm.escapement.geometry
           const blank = escapeBlank(eg.tooth, def.regulator.escapeTeeth, eg.rootRadius)
-          obj = mesh(extrude(toShapes([blank.outline], blank.holes), d.level[0], d.level[1], { bevel: 0.012 }), [M.steelPolished, M.steelPolished], g)
+          obj = mesh(extrude(toShapes([blank.outline], blank.holes), d.level[0], d.level[1], { bevel: 0.012 }), [M.steelSatin, M.steelPolished], g)
           break
         }
         case 'rotor': {
@@ -185,6 +206,8 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
           ;(decal.material as THREE.MeshPhysicalMaterial).transparent = false
           // lu depuis le côté ponts : l'image est retournée
           decal.scale.x = -1
+          // le texte doit tomber sur la masse (côté +X du rotor), lisible quand elle pend
+          decal.rotation.z = Math.PI
           decal.position.z = d.level[1] + 0.003
           decal.receiveShadow = true
           decal.userData.decal = true
@@ -198,7 +221,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
           ballsGroup.position.set(a.pos[0], a.pos[1], 0)
           mesh(bearing.balls, M.steelPolished, ballsGroup)
           root.add(ballsGroup)
-          groups.rotor.push(inner, ballsGroup)
+          own.push(inner, ballsGroup)
           rotorGroup = g
           break
         }
@@ -214,15 +237,13 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     }
     if (a.def.jeweled) {
       const top = holderTop.get(a.def.id)
-      if (top !== undefined) {
-        const j = addJewel(a.pos[0], a.pos[1], top)
-        groups.bridges.push(j)
-      }
-      if (a.def.span[0] <= 0.05 && !isRotor) addJewel(a.pos[0], a.pos[1], pl0, root, true)
+      if (top !== undefined) attachToBridge(a.def.id, addJewel(a.pos[0], a.pos[1], top))
+      if (a.def.span[0] <= 0.05 && !isRotor) register('platine', null, null, addJewel(a.pos[0], a.pos[1], pl0, root, true))
     }
+    // toutes les pièces créées dans le groupe du mobile lui appartiennent (vis, couvercle, masse…)
+    for (const ch of g.children) if (!own.includes(ch)) own.push(ch)
     register(a.def.id, a.def.info, a.def.subassembly, ...own)
     arborGroups.push({ g, index: a.index })
-    if (a.def.subassembly === 'automatique') groups.rotor.push(g)
   }
 
   // ------------------------------------------------------------ échappement & régulateur
@@ -233,11 +254,11 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   palletGroup.position.set(pPos[0], pPos[1], 0)
   root.add(palletGroup)
   const fork = P.palletFork(eg, reg.level.escape)
-  const forkBody = mesh(fork.body, [M.steelPolished, M.steelPolished], palletGroup)
+  const forkBody = mesh(fork.body, [M.steelSatin, M.steelPolished], palletGroup)
   const stones = mesh(fork.stones, M.ruby, palletGroup)
   const palletStaff = mesh(P.staffGeometry(0, 1.3, 0.075), M.steelPolished, palletGroup)
-  register('ancre', { fr: 'Ancre', tech: 'Ancre suisse à palettes', role: "Bascule entre deux butées au rythme du balancier. Ses deux palettes en rubis bloquent puis libèrent la roue d'échappement une dent à la fois, et renvoient au balancier une petite impulsion à chaque passage.", material: 'Acier, palettes rubis synthétique' }, 'echappement', forkBody, stones, palletStaff)
-  groups.bridges.push(addJewel(pPos[0], pPos[1], holderTop.get('@pallet') ?? 1.75))
+  register('ancre', null, null, forkBody, stones, palletStaff)
+  attachToBridge('@pallet', addJewel(pPos[0], pPos[1], holderTop.get('@pallet') ?? 1.75))
   // goupilles de limitation (butées)
   const frameRot = (x: number, y: number): [number, number] => [Math.cos(gamma) * x - Math.sin(gamma) * y, Math.sin(gamma) * x + Math.cos(gamma) * y]
   for (const side of [1, -1]) {
@@ -249,13 +270,14 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     const [wx, wy] = frameRot(lx, ly)
     const pin = mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.25, 16).rotateX(Math.PI / 2).translate(0, 0, 0.62), M.steelPolished)
     pin.position.set(pPos[0] + wx, pPos[1] + wy, 0)
+    register('ancre', null, null, pin)
   }
 
   const balanceGroup = new THREE.Group()
   balanceGroup.position.set(bPos[0], bPos[1], 0)
   root.add(balanceGroup)
   const balWheel = mesh(P.balanceGeometry(reg.balanceRadius, reg.level.balance[0], reg.level.balance[1]), M.glucydur, balanceGroup)
-  const roller = mesh(P.rollerGeometry(eg.pinRadius, reg.level.roller), M.steelPolished, balanceGroup)
+  const roller = mesh(P.rollerGeometry(eg.pinRadius, reg.level.roller), M.steelSatin, balanceGroup)
   const pin = mesh(P.impulsePinGeometry(eg.pinRadius, reg.level.roller), M.ruby, balanceGroup)
   const cockTop = holderTop.get('@balance') ?? 2.95
   const cockDef = def.bridges.find((b) => b.kind === 'cock')
@@ -264,7 +286,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const hsZ0 = reg.level.balance[1] + 0.05
   const hsZ1 = Math.min(cockBottom - 0.03, hsZ0 + 0.13)
   const collet = mesh(P.tubeGeometry(0.1, 0.4, hsZ0 - 0.02, hsZ1 + 0.01), M.steelPolished, balanceGroup)
-  register('balancier', { fr: 'Balancier', tech: 'Balancier annulaire Glucydur', role: "Le cœur de la montre. Il oscille d'avant en arrière 4 fois par seconde (28 800 alternances/heure). La régularité de ces oscillations fait la précision de la montre.", material: 'Glucydur (alliage cuivre-béryllium)' }, 'regulation', balWheel, roller, pin, balStaff, collet)
+  register('balancier', null, null, balWheel, roller, pin, balStaff, collet)
 
   const hsFrame = new THREE.Group()
   hsFrame.position.set(bPos[0], bPos[1], 0)
@@ -276,7 +298,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const stud = mesh(new THREE.CylinderGeometry(0.16, 0.16, cockBottom - hsZ0 + 0.02, 16).rotateX(Math.PI / 2), M.steelPolished, hsFrame)
   const [sx, sy] = hairspring.studPoint
   stud.position.set(sx, sy, (cockBottom + hsZ0) / 2)
-  register('spiral', { fr: 'Spiral', tech: 'Spiral plat', role: "Ressort très fin (quelques centièmes de mm) qui ramène le balancier vers sa position d'équilibre. Il « respire » à chaque oscillation : c'est lui qui fixe la période.", material: 'Alliage Nivarox (auto-compensateur)' }, 'regulation', hsMesh, stud)
+  register('spiral', null, null, hsMesh, stud)
 
   // amortisseur + raquette sur le coq
   const shock = P.shockAbsorber(cockTop)
@@ -294,9 +316,8 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   )
   const cockFoot = cockDef?.feet[0]
   if (cockFoot) indexArm.rotation.z = Math.atan2(cockFoot[1] - bPos[1], cockFoot[0] - bPos[0]) - Math.PI / 2 - (gamma + 0.4) + 0.12
-  register('amortisseur', { fr: 'Amortisseur de chocs', tech: 'Système type Incabloc', role: "Le pivot du balancier est très fin (≈ 0,1 mm). En cas de choc, la pierre montée sur ce ressort en forme de lyre recule puis revient en place, ce qui évite de casser le pivot.", material: 'Ressort en lyre, pierre contre-pivot' }, 'regulation', setting, cap, lyre)
-  register('raquette', { fr: 'Raquette', tech: 'Index de réglage', role: "Levier qui déplace deux goupilles le long de la dernière spire du spiral : on raccourcit ou rallonge la longueur active du spiral pour faire avancer ou retarder la montre.", material: 'Acier' }, 'regulation', indexArm)
-  groups.bridges.push(shockGroup)
+  register('amortisseur', null, null, setting, cap, lyre)
+  register('raquette', null, null, indexArm)
 
   // ------------------------------------------------------------ ponts
   const screwGeo = P.screwGeometry()
@@ -326,9 +347,9 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
       ring.position.set(s[0], s[1], z1 + 0.001)
       objs.push(sc, ring)
     }
-    register(b.def.id, b.def.info, 'bati', ...objs)
-    groups.bridges.push(...objs)
-    if (b.def.id === 'auto-bridge') groups.rotor.push(...objs)
+    objs.push(...(bridgeExtras.get(b.def.id) ?? []))
+    // le pont d'automatique appartient au module automatique (masqué avec lui)
+    register(b.def.id, b.def.info, b.def.holds.includes('rotor') ? 'automatique' : 'bati', ...objs)
   }
 
   // ------------------------------------------------------------ remontoir
@@ -341,7 +362,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const crown = mesh(cs.crown, M.steelPolished, stemGroup)
   const wp = mesh(P.windingPinion(def.winding.windingPinionX, 0), M.steelPolished, stemGroup)
   const sp = mesh(P.windingPinion(def.winding.windingPinionX + 1.0, 0, 0.36, 12), M.steelPolished, stemGroup)
-  register('tige', { fr: 'Tige de remontoir et couronne', role: 'La couronne tourne la tige ; le pignon de remontoir entraîne la roue de couronne puis le rochet. Tirée, la tige passe en position de mise à l’heure.', material: 'Acier' }, 'remontage', stem, crown, wp, sp)
+  register('tige', null, null, stem, crown, wp, sp)
 
   // cliquet
   const ratchetArbor = cm.arbors.find((a) => a.components.some((c) => c.def.kind === 'ratchet'))
@@ -360,7 +381,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     clickBase = 0
     const cscrew = mesh(P.screwGeometry(0.42, 0.2, 0.09), M.bluedSteel)
     cscrew.position.set(K[0], K[1], rc.def.level[1] - 0.02)
-    register('cliquet', { fr: 'Cliquet', role: "Petit doigt qui retombe dans les dents du rochet : le ressort peut être remonté mais ne peut pas se détendre en arrière. C'est lui qui fait le « cric-cric » du remontage.", material: 'Acier poli' }, 'remontage', click, cscrew)
+    register('cliquet', null, null, click, cscrew)
   }
 
   // ------------------------------------------------------------ cadran & aiguilles
@@ -400,21 +421,73 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   print.userData.decal = true
   dialGroup.add(print)
   disposables.push(print.geometry)
-  register('cadran', { fr: 'Cadran', tech: 'Cadran soleillé', role: 'Face visible de la montre. Le soleillage (brossage rayonnant) fait tourner un reflet en éventail quand on incline la montre.', material: 'Laiton argenté, vernis' }, 'affichage', dialGroup)
-  groups.dial.push(dialGroup)
+  register('cadran', null, null, dialGroup)
 
   const hands = {
     hours: mesh(P.dauphineHand(def.hands.hours.length, def.hands.hours.level, 0.62), M.handPolished),
     minutes: mesh(P.dauphineHand(def.hands.minutes.length, def.hands.minutes.level, 0.46), M.handPolished),
     seconds: def.hands.seconds ? mesh(P.needleHand(def.hands.seconds.length, def.hands.seconds.level), M.handPolished) : null,
   }
-  register('aiguilles', { fr: 'Aiguilles', tech: 'Aiguilles dauphine et trotteuse', role: "Montées à force sur les canons de la roue des heures, de la chaussée et sur le pivot de la roue de secondes. La trotteuse avance par petits sauts : 8 par seconde, un par alternance.", material: 'Laiton rhodié, facettes diamantées' }, 'affichage', ...[hands.hours, hands.minutes, hands.seconds].filter(Boolean) as THREE.Object3D[])
-  groups.hands.push(...([hands.hours, hands.minutes, hands.seconds].filter(Boolean) as THREE.Object3D[]))
+  register('aiguilles', null, null, ...([hands.hours, hands.minutes, hands.seconds].filter(Boolean) as THREE.Object3D[]))
+
+  if (import.meta.env.DEV) console.info(`[calibre] matériaux ${(t1 - t0).toFixed(0)} ms · ponts ${(t2 - t1).toFixed(0)} ms · géométries ${(performance.now() - t2).toFixed(0)} ms`)
+  // ------------------------------------------------------------ vue éclatée : couches
+  // clé de niveau de chaque pièce : moyenne des composants pour un mobile, boîte englobante sinon
+  const keyLevel = new Map<string, number>()
+  const box = new THREE.Box3()
+  const tmpBox = new THREE.Box3()
+  root.updateMatrixWorld(true)
+  for (const [id, p] of parts) {
+    const a = cm.byId.get(id)
+    const bdef = def.bridges.find((b) => b.id === id)
+    if (a) {
+      const lv = a.components.map((c) => (c.def.kind === 'barrel' ? (c.def.drumLevel[0] + c.def.drumLevel[1]) / 2 : (c.def.level[0] + c.def.level[1]) / 2))
+      keyLevel.set(id, lv.reduce((x, y) => x + y, 0) / lv.length)
+    } else if (bdef) keyLevel.set(id, (bdef.level[0] + bdef.level[1]) / 2)
+    else {
+      box.makeEmpty()
+      for (const o of p.objects) box.union(tmpBox.setFromObject(o))
+      keyLevel.set(id, (box.min.z + box.max.z) / 2)
+    }
+  }
+  const sorted = [...keyLevel.entries()].sort((x, y) => x[1] - y[1])
+  const layerOf = new Map<string, number>()
+  let layer = 0
+  let prev = -Infinity
+  for (const [id, z] of sorted) {
+    if (z - prev > 0.2) layer++
+    layerOf.set(id, layer)
+    prev = z
+  }
+  const plateLayer = layerOf.get('platine') ?? 0
+  const LAYER_GAP = 2.6
+  let explode = 0
+  const offsetOf = (id: string) => explode * LAYER_GAP * ((layerOf.get(id) ?? plateLayer) - plateLayer)
+  for (const p of parts.values()) for (const o of p.objects) o.userData.z0 = o.position.z
+  const maxLayer = Math.max(...layerOf.values())
+  const minLayer = Math.min(...layerOf.values())
+
+  // bornes de chaque pièce (sans éclaté)
+  const bounds = new Map<string, { center: THREE.Vector3; radius: number }>()
+  for (const [id, p] of parts) {
+    box.makeEmpty()
+    for (const o of p.objects) box.union(tmpBox.setFromObject(o))
+    if (box.isEmpty()) continue
+    const sphere = box.getBoundingSphere(new THREE.Sphere())
+    bounds.set(id, { center: sphere.center.clone(), radius: sphere.radius })
+  }
+
+  // ------------------------------------------------------------ chaîne de transmission
+  const flow = buildFlow(cm)
+  const chains = buildChains(cm, flow)
+  const arrows = buildFlowArrows(cm, flow, chains, (id) => parts.get(id)?.subassembly ?? 'finissage')
+  arrows.group.visible = false
+  root.add(arrows.group)
 
   if (import.meta.env.DEV) console.info(`[calibre] matériaux ${(t1 - t0).toFixed(0)} ms · ponts ${(t2 - t1).toFixed(0)} ms · géométries ${(performance.now() - t2).toFixed(0)} ms`)
   // ------------------------------------------------------------ mise à jour
-  const escIdx = cm.byId.get(def.regulator.escapeArbor)!.index
-  const update = (s: MovementState) => {
+  const stemRest = stemGroup.position.x
+  const update = (s: MovementState, time: number) => {
     for (const { g, index } of arborGroups) g.rotation.z = wrap(s.angles[index])
     if (rotorGroup) rotorGroup.rotation.z = wrap(s.rotorAngle)
     if (ballsGroup) ballsGroup.rotation.z = wrap(s.rotorAngle * 0.5)
@@ -425,63 +498,65 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     hands.minutes.rotation.z = wrap(s.hands.minutes)
     if (hands.seconds) hands.seconds.rotation.z = wrap(s.hands.seconds)
     stemGroup.rotation.x = wrap(s.crownAngle)
+    // couronne tirée : la tige sort d'un cran (position de mise à l'heure)
+    const target = stemRest + (s.hacked ? 1.1 : 0)
+    stemGroup.position.x += (target - stemGroup.position.x) * 0.25
     if (click) {
       const f = ((s.windingAngle / ratchetPitch) % 1 + 1) % 1
       const lift = f < 0.85 ? f / 0.85 : (1 - f) / 0.15
       click.rotation.z = clickBase + 0.09 * lift
     }
-    void escIdx
+    if (arrows.group.visible) arrows.update(time)
   }
 
   const toV = (p: readonly [number, number] | readonly number[], z: number) => new THREE.Vector3(p[0], p[1], z)
+  // cadrage « échappement » : entre la roue et l'ancre, légèrement vers le plateau
+  const escPoint = toV([cm.frame.E[0] * 0.45 + pPos[0] * 0.45 + bPos[0] * 0.1, cm.frame.E[1] * 0.45 + pPos[1] * 0.45 + bPos[1] * 0.1], 1.0)
+  const balPoint = toV(bPos, 2.3)
+  const points = { center: toV([0, 0], 1.5), escapement: escPoint.clone(), balance: balPoint.clone() }
   return {
     root,
     update,
     parts,
-    groups,
-    points: {
-      center: toV([0, 0], 1.5),
-      // barycentre roue d'échappement / ancre / plateau : toute la fonction dans le cadre
-      escapement: toV([(cm.frame.E[0] + pPos[0] * 1.4 + bPos[0] * 0.6) / 3, (cm.frame.E[1] + pPos[1] * 1.4 + bPos[1] * 0.6) / 3], 1.0),
-      balance: toV(bPos, 2.3),
+    flow,
+    chains,
+    points,
+    partBounds(id) {
+      const b = bounds.get(id)
+      if (!b) return null
+      return { center: b.center.clone().setZ(b.center.z + offsetOf(id)), radius: b.radius }
     },
-    setGhost(keep) {
-      root.traverse((o) => {
-        const m = o as THREE.Mesh
-        if (!m.isMesh) return
-        const id = m.userData.partId as string | undefined
-        const ghost = keep !== null && !(id && keep.has(id))
-        if (m.userData.decal) {
-          m.visible = !ghost
-          return
-        }
-        if (ghost && !m.userData.origMat) {
-          m.userData.origMat = m.material
-          m.userData.origCast = m.castShadow
-          m.material = Array.isArray(m.material) ? m.material.map(() => ghostMat) : ghostMat
-          m.castShadow = false
-        } else if (!ghost && m.userData.origMat) {
-          m.material = m.userData.origMat
-          m.castShadow = m.userData.origCast
-          delete m.userData.origMat
-        }
-      })
+    setLooks(lookOf) {
+      for (const p of parts.values()) applyLook(p.objects, lookOf(p), p.subassembly)
+    },
+    setExplode(e) {
+      explode = Math.max(0, Math.min(1, e))
+      for (const [id, p] of parts) {
+        const dz = offsetOf(id)
+        for (const o of p.objects) o.position.z = (o.userData.z0 as number) + dz
+      }
+      points.escapement.z = escPoint.z + offsetOf('ancre')
+      points.balance.z = balPoint.z + offsetOf('balancier')
+      if (arrows.group.visible) arrows.rebuild(offsetOf)
+    },
+    explodeHeight(e) {
+      return e * LAYER_GAP * (maxLayer - minLayer)
+    },
+    explodeCenter(e) {
+      return 1.0 + e * LAYER_GAP * ((maxLayer + minLayer) / 2 - plateLayer)
+    },
+    showFlow(visible, highlight = null, partVisible = () => true) {
+      const was = arrows.group.visible
+      arrows.group.visible = visible
+      if (visible && !was) arrows.rebuild(offsetOf)
+      arrows.setHighlight(highlight, partVisible)
     },
     dispose() {
       for (const g of disposables) g.dispose()
+      arrows.dispose()
     },
   }
 }
-
-/** Verre dépoli pour isoler une fonction (vue « rayons X » partielle). */
-const ghostMat = new THREE.MeshPhysicalMaterial({
-  color: '#dfe4ea',
-  metalness: 0.1,
-  roughness: 0.35,
-  transparent: true,
-  opacity: 0.1,
-  depthWrite: false,
-})
 
 function nonIndexedUV(g: THREE.BufferGeometry) {
   const n = g.index ? g.toNonIndexed() : g

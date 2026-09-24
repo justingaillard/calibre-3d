@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerformanceMonitor } from '@react-three/drei'
 import { Bloom, DepthOfField, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { ToneMappingMode, type DepthOfFieldEffect } from 'postprocessing'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { compileWatch } from '../engine/compile'
 import { MovementSim, type MovementState } from '../engine/movement'
@@ -12,6 +12,8 @@ import type { Quality } from '../three/materials'
 import { detectQuality, useViewer } from '../store'
 import { ticker } from '../audio/ticker'
 import { WatchControls, presetQuat } from './watchControls'
+import { lookOf } from './looks'
+import { ghostMaterial } from '../three/appearance'
 
 /** Centre de l'épaisseur du mouvement (niveau), pour tourner autour du milieu. */
 const MID_LEVEL = 1.0
@@ -97,7 +99,7 @@ function Effects({ quality }: { quality: Quality }) {
 }
 
 function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
-  const { gl, camera, size, scene } = useThree()
+  const { gl, camera, size, scene, clock } = useThree()
   const watch = useRef<THREE.Group>(null)
   const controls = useMemo(() => new WatchControls(gl.domElement), [gl])
   useEffect(() => () => controls.dispose(), [controls])
@@ -112,18 +114,57 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
   const model = useMemo(() => buildMovement(cm, quality), [cm, quality])
   useEffect(() => () => model.dispose(), [model])
   useEffect(() => {
+    useViewer.getState().set({ movement: { cm, model } })
     if (import.meta.env.DEV) (window as unknown as { __calibre: unknown }).__calibre = { sim, model, controls, camera, cm, gl, scene }
   }, [sim, model, controls, camera, cm, gl, scene])
 
-  // distance d'ensemble adaptée au format d'écran
-  const fitDist = useMemo(() => {
-    const span = def.caliber.diameterMm + 9
-    const tan = Math.tan(THREE.MathUtils.degToRad(14))
-    const aspect = size.width / Math.max(1, size.height)
-    const byH = span / 0.8 / (2 * tan)
-    const byW = span / 0.9 / (2 * tan * aspect)
-    return Math.max(byH, byW)
-  }, [def, size])
+  // --- zone libre : partie de l'écran que les panneaux laissent visible (px CSS)
+  const safeFor = useCallback(
+    (st: ReturnType<typeof useViewer.getState>) => {
+      const W = size.width
+      const H = size.height
+      const card = !!st.selected || st.flow || st.tour !== null
+      if (W >= 1024) {
+        const left = card ? 360 : 0
+        return { x: left, y: 80, w: W - left - 330, h: H - 80 - 170 }
+      }
+      const bottomUi = W >= 640 ? 170 : 200
+      const sheet = card ? Math.min(0.38 * H, 330) + 8 : st.panelOpen ? 0.52 * H + 8 : 0
+      const top = 84
+      return { x: 0, y: top, w: W, h: Math.max(160, H - top - bottomUi - sheet) }
+    },
+    [size],
+  )
+  const safeRef = useRef({ x: 0, y: 0, w: size.width, h: size.height })
+  // cadrage : distance pour qu'une zone de `mm` tienne en largeur comme en hauteur dans la zone libre
+  const frame = useCallback(
+    (mm: number) => {
+      const tan = Math.tan(THREE.MathUtils.degToRad(14))
+      const { w, h } = safeRef.current
+      const fullH = size.height
+      // la hauteur de champ couvre tout le canevas : on la rapporte à la zone libre
+      const byH = (mm / (2 * tan)) * (fullH / Math.max(1, h))
+      const byW = (mm / (2 * tan)) * (fullH / Math.max(1, w))
+      return Math.max(byH, byW)
+    },
+    [size],
+  )
+  const [safeTick, setSafeTick] = useState(0)
+  useEffect(() => {
+    const apply = () => {
+      const r = safeFor(useViewer.getState())
+      const prev = safeRef.current
+      if (prev.x === r.x && prev.y === r.y && prev.w === r.w && prev.h === r.h && (camera as THREE.PerspectiveCamera).view) return
+      safeRef.current = r
+      const cam = camera as THREE.PerspectiveCamera
+      // décale l'axe optique au centre de la zone libre
+      cam.setViewOffset(size.width, size.height, size.width / 2 - (r.x + r.w / 2), size.height / 2 - (r.y + r.h / 2), size.width, size.height)
+      setSafeTick((t) => t + 1)
+    }
+    apply()
+    return useViewer.subscribe(apply)
+  }, [safeFor, camera, size])
+  const fitDist = useMemo(() => frame(def.caliber.diameterMm + 7), [def, frame, safeTick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // orientation initiale
   useEffect(() => {
@@ -131,38 +172,97 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
     controls.dist = controls.distTarget = fitDist
   }, [controls]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // réactions aux préréglages de vue
+  // --- préréglages de vue, sélection, vue éclatée → orientation et distance
   const side = useViewer((s) => s.side)
   const focus = useViewer((s) => s.focus)
   const viewCount = useViewer((s) => s.viewCount)
+  const selected = useViewer((s) => s.selected)
+  const explode = useViewer((s) => s.explode)
+  const exploded = explode > 0.001
   useEffect(() => {
-    controls.animateTo(presetQuat(side, focus === 'full' ? 0.32 : 0.12, focus === 'full' ? 0.18 : 0.05))
-    // distance de cadrage : la zone utile doit tenir en largeur comme en hauteur
-    const tan = Math.tan(THREE.MathUtils.degToRad(14))
-    const aspect = size.width / Math.max(1, size.height)
-    const frame = (mm: number) => Math.max(mm / (2 * tan), mm / (2 * tan * aspect))
-    controls.distTarget = focus === 'escapement' ? frame(9) : focus === 'balance' ? frame(12) : fitDist
-    if (focus === 'full') {
-      controls.focusWorld = null
-      controls.panTarget.set(0, 0)
+    if (exploded) controls.animateTo(presetQuat(side, 1.0, 0.45))
+    else controls.animateTo(presetQuat(side, focus === 'full' ? 0.32 : 0.12, focus === 'full' ? 0.18 : 0.05))
+    controls.userPanned = false
+  }, [side, focus, viewCount, exploded, controls])
+  useEffect(() => {
+    const b = selected ? model.partBounds(selected) : null
+    controls.distTarget = b
+      ? THREE.MathUtils.clamp(frame(Math.max(5, b.radius * 2.8)), 14, fitDist)
+      : focus === 'escapement'
+        ? frame(7)
+        : focus === 'balance'
+          ? frame(12)
+          : fitDist + model.explodeHeight(explode) * 1.15
+    controls.userPanned = false
+  }, [selected, focus, viewCount, explode, model, frame, fitDist, controls, safeTick])
+
+  // --- vue éclatée : la valeur affichée rejoint la consigne en douceur (useFrame)
+  const shownExplode = useRef(0)
+  useEffect(() => {
+    shownExplode.current = 0
+    model.setExplode(0)
+  }, [model])
+
+  // --- rendu des pièces (masquage, sélection, isolement, rayons X, transmission)
+  useEffect(() => {
+    const apply = () => {
+      const st = useViewer.getState()
+      model.setLooks((p) => lookOf(p, st))
+      model.showFlow(st.flow, st.flowHighlight, (id) => {
+        const p = model.parts.get(id)
+        return !p || lookOf(p, st) !== 'hidden'
+      })
     }
-  }, [side, focus, viewCount, controls, fitDist, size])
+    apply()
+    return useViewer.subscribe((st, prev) => {
+      if (
+        st.show !== prev.show ||
+        st.hidden !== prev.hidden ||
+        st.selected !== prev.selected ||
+        st.isolate !== prev.isolate ||
+        st.focus !== prev.focus ||
+        st.flow !== prev.flow ||
+        st.flowHighlight !== prev.flowHighlight ||
+        st.xray !== prev.xray
+      )
+        apply()
+    })
+  }, [model])
 
-  // vue « échappement » : le reste du mouvement passe en verre dépoli
+  // --- sélection d'une pièce au toucher
   useEffect(() => {
-    model.setGhost(focus === 'escapement' ? new Set(['escape', 'ancre', 'balancier', 'spiral', 'platine']) : null)
-  }, [focus, model])
-
-  // visibilité des sous-ensembles
-  const show = useViewer((s) => s.show)
-  useEffect(() => {
-    for (const o of model.groups.dial) o.visible = show.dial
-    for (const o of model.groups.bridges) o.visible = show.bridges
-    for (const o of model.groups.rotor) o.visible = show.rotor && (show.bridges || !model.groups.bridges.includes(o))
-  }, [show, model])
+    const raycaster = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+    const visible = (o: THREE.Object3D | null): boolean => {
+      for (let x = o; x; x = x.parent) if (!x.visible) return false
+      return true
+    }
+    controls.onTap = (x, y) => {
+      const r = gl.domElement.getBoundingClientRect()
+      ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1)
+      raycaster.setFromCamera(ndc, camera)
+      const st = useViewer.getState()
+      // on traverse le verre : une pièce pleine touchée passe avant une pièce fantôme
+      const hits = raycaster.intersectObject(model.root, true).filter((h) => h.object.userData.partId && visible(h.object))
+      const isGhost = (o: THREE.Object3D) => {
+        const m = (o as THREE.Mesh).material
+        return (Array.isArray(m) ? m[0] : m) === ghostMaterial
+      }
+      const hit = hits.find((h) => !isGhost(h.object)) ?? hits[0]
+      if (hit) {
+        const id = hit.object.userData.partId as string
+        st.set({ selected: id === st.selected ? null : id, panelOpen: false })
+        return
+      }
+      if (st.selected) st.set({ selected: null })
+    }
+    return () => {
+      controls.onTap = () => {}
+    }
+  }, [controls, gl, camera, model])
 
   const stateRef = useRef<MovementState | null>(null)
-  const last = useRef({ step: useViewer.getState().stepCount, resync: useViewer.getState().resyncCount, hud: 0 })
+  const last = useRef({ step: useViewer.getState().stepCount, resync: useViewer.getState().resyncCount, hud: 0, settingHold: 0 })
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), m: new THREE.Matrix4(), down: new THREE.Vector3() }), [])
   const moveGroup = useRef<THREE.Group>(null)
 
@@ -182,6 +282,14 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
     sim.gravity = [tmp.down.x * 9.81, tmp.down.y * 9.81]
     sim.wrist = st.wrist
 
+    // couronne tirée : stop-seconde ; maintien des flèches = mise à l'heure accélérée
+    sim.hacked = st.crownPulled
+    if (st.crownPulled && st.setting !== 0) {
+      last.current.settingHold += dt
+      const rate = Math.min(240, 12 + 60 * last.current.settingHold ** 2) // minutes par seconde
+      sim.setTime(st.setting * rate * dt)
+    } else last.current.settingHold = 0
+
     const tau0 = sim.tau
     const w0 = sim.windingAngle
     let played = 0
@@ -191,14 +299,20 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
       last.current.step = st.stepCount
     }
     if (played > 0) sim.advance(played)
-    if (st.winding) sim.windByCrown(dt * 6.5)
+    if (st.winding && !st.crownPulled) sim.windByCrown(dt * 6.5)
     if (st.resyncCount !== last.current.resync) {
       sim.setHandsTo(new Date())
       last.current.resync = st.resyncCount
     }
+    if (shownExplode.current !== st.explode) {
+      let ex = shownExplode.current + (st.explode - shownExplode.current) * (1 - Math.exp(-dt * 5))
+      if (Math.abs(ex - st.explode) < 1e-3) ex = st.explode
+      shownExplode.current = ex
+      model.setExplode(ex)
+    }
     const s = sim.evaluate(stateRef.current ?? undefined)
     stateRef.current = s
-    model.update(s)
+    model.update(s, clock.elapsedTime)
 
     // son
     if (st.sound && played > 0) {
@@ -211,16 +325,20 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
       if (clicks > 0) ticker.play(Array.from({ length: Math.min(clicks, 3) }, (_, i) => ({ kind: 'ratchet' as const, delay: (i * dt) / 3 })), 1)
     }
 
-    // cadrage : point focal suivi pendant la rotation
-    if (st.focus !== 'full') {
-      const p = st.focus === 'escapement' ? model.points.escapement : model.points.balance
-      tmp.v.copy(p).applyMatrix4(model.root.matrixWorld)
+    // cadrage : point suivi pendant la rotation (pièce choisie, fonction, ou milieu de la pile)
+    const b = st.selected ? model.partBounds(st.selected) : null
+    if (b) tmp.v.copy(b.center)
+    else if (st.focus === 'escapement') tmp.v.copy(model.points.escapement)
+    else if (st.focus === 'balance') tmp.v.copy(model.points.balance)
+    else tmp.v.set(0, 0, model.explodeCenter(shownExplode.current))
+    tmp.v.applyMatrix4(model.root.matrixWorld)
+    if (!controls.userPanned) {
       controls.focusWorld = controls.focusWorld ?? new THREE.Vector3()
       controls.focusWorld.copy(tmp.v)
-      camera.userData.focusZ = tmp.v.z
-    } else camera.userData.focusZ = 0
-    camera.position.set(controls.pan.x, controls.pan.y, controls.dist + (camera.userData.focusZ ?? 0))
-    camera.lookAt(controls.pan.x, controls.pan.y, camera.userData.focusZ ?? 0)
+    }
+    camera.userData.focusZ = tmp.v.z
+    camera.position.set(controls.pan.x, controls.pan.y, controls.dist + tmp.v.z)
+    camera.lookAt(controls.pan.x, controls.pan.y, tmp.v.z)
 
     // HUD à 10 Hz
     const now = performance.now()
@@ -231,8 +349,8 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
           reserveH: s.reserveH,
           reserveMaxH: sim.maxReserveH,
           amplitudeDeg: (s.amplitude * 180) / Math.PI,
-          phase: s.running ? s.esc.phase : 'arrêt',
-          running: s.running,
+          phase: s.hacked ? 'stop-seconde' : s.running ? s.esc.phase : 'arrêt',
+          running: s.running || s.hacked,
           displayedTime: sim.displayedTime(s),
           simTime: sim.t,
           beats: Math.max(0, s.esc.beat),

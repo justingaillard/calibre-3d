@@ -31,6 +31,7 @@ export interface MaterialSet {
   giltPolished: THREE.MeshPhysicalMaterial
   brass: THREE.MeshPhysicalMaterial
   steelPolished: THREE.MeshPhysicalMaterial
+  steelSatin: THREE.MeshPhysicalMaterial
   steelSnail: THREE.MeshPhysicalMaterial
   steelDark: THREE.MeshPhysicalMaterial
   bluedSteel: THREE.MeshPhysicalMaterial
@@ -75,8 +76,8 @@ export function getMaterials(quality: Quality): MaterialSet {
     }),
     rhodiumPerlage: m({
       color: RHODIUM.clone().multiplyScalar(0.88),
-      roughness: 0.42,
-      anisotropy: 0.38,
+      roughness: 0.46,
+      anisotropy: 0.3,
       anisotropyMap: perlA,
       normalMap: perlN,
       normalScale: new THREE.Vector2(0.25, 0.25),
@@ -92,6 +93,8 @@ export function getMaterials(quality: Quality): MaterialSet {
     giltPolished: m({ color: GILT, roughness: 0.1 }),
     brass: m({ color: new THREE.Color('#dcb56f'), roughness: 0.38 }),
     steelPolished: m({ color: STEEL, roughness: 0.09 }),
+    // acier des pièces d'échappement : poli moins « miroir », lisible face à l'objectif
+    steelSatin: m({ color: STEEL.clone().multiplyScalar(1.02), roughness: 0.24 }),
     steelSnail: m({
       color: STEEL.clone().multiplyScalar(0.96),
       roughness: 0.22,
@@ -132,7 +135,7 @@ export function getMaterials(quality: Quality): MaterialSet {
       sheen: 0.6,
       sheenColor: new THREE.Color('#ff3b5c'),
       sheenRoughness: 0.35,
-      emissive: new THREE.Color('#3a0008'),
+      emissive: new THREE.Color('#6a0014'),
     }),
     rotor: m({
       color: RHODIUM,

@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 import type { Quality } from './three/materials'
+import type { Subassembly } from './engine/types'
+import type { CompiledMovement } from './engine/compile'
+import type { MovementModel } from './three/buildMovement'
 
 export type Side = 'bridges' | 'dial'
 export type Focus = 'full' | 'escapement' | 'balance'
@@ -30,8 +33,22 @@ interface ViewerState {
   viewCount: number
   hud: Hud
   panelOpen: boolean
+  // --- outils de visualisation
+  selected: string | null
+  explode: number
+  xray: boolean
+  flow: boolean
+  flowHighlight: string | null
+  hidden: Partial<Record<Subassembly, boolean>>
+  isolate: Subassembly | null
+  tour: number | null
+  crownPulled: boolean
+  setting: -1 | 0 | 1
+  /** Mouvement affiché (objets non sérialisables, lus par l'interface). */
+  movement: { cm: CompiledMovement; model: MovementModel } | null
   set: (p: Partial<Omit<ViewerState, 'set'>>) => void
   toggle: (k: keyof ViewerState['show']) => void
+  toggleHidden: (s: Subassembly) => void
 }
 
 export const useViewer = create<ViewerState>((set) => ({
@@ -49,8 +66,20 @@ export const useViewer = create<ViewerState>((set) => ({
   viewCount: 0,
   panelOpen: false,
   hud: { reserveH: 0, reserveMaxH: 1, amplitudeDeg: 0, phase: 'repos', running: true, displayedTime: 0, simTime: 0, beats: 0 },
+  selected: null,
+  explode: 0,
+  xray: false,
+  flow: false,
+  flowHighlight: null,
+  hidden: {},
+  isolate: null,
+  tour: null,
+  crownPulled: false,
+  setting: 0,
+  movement: null,
   set: (p) => set(p),
   toggle: (k) => set((s) => ({ show: { ...s.show, [k]: !s.show[k] } })),
+  toggleHidden: (k) => set((s) => ({ hidden: { ...s.hidden, [k]: !s.hidden[k] } })),
 }))
 
 export function detectQuality(): Quality {

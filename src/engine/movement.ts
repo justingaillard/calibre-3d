@@ -20,6 +20,8 @@ export interface MovementState {
   running: boolean
   windingAngle: number
   crownAngle: number
+  /** Couronne tirée en position de mise à l'heure (balancier arrêté). */
+  hacked: boolean
   hands: { hours: number; minutes: number; seconds: number }
 }
 
@@ -44,6 +46,10 @@ export class MovementSim {
   gravity: Vec2 = [0, -G]
   wrist = false
   handOffsets = { hours: 0, minutes: 0, seconds: 0 }
+  /** Couronne tirée : le levier stop-seconde bloque le balancier. */
+  hacked = false
+  /** Glissement cumulé de la chaussée sur l'axe de centre (mise à l'heure, rad). */
+  settingSlip = 0
   private stop: { t: number; A: number; esc: EscapementState } | null = null
   private readonly rotorToArbor: number
   private readonly idx: {
@@ -72,7 +78,7 @@ export class MovementSim {
   }
 
   get running() {
-    return this.stop === null
+    return this.stop === null && !this.hacked
   }
 
   get hasRotor() {
@@ -88,7 +94,7 @@ export class MovementSim {
   advance(dt: number) {
     if (dt <= 0) return
     this.t += dt
-    if (this.stop === null) {
+    if (this.stop === null && !this.hacked) {
       this.tau += dt
       this.reserveH -= dt / 3600
       if (this.reserveH <= 0) {
@@ -169,6 +175,19 @@ export class MovementSim {
     this.wind(arborAngle)
   }
 
+  /**
+   * Mise à l'heure (couronne tirée) : la chaussée glisse sur l'axe de centre et
+   * entraîne la minuterie ; le rouage et l'échappement restent immobiles.
+   * `minutes` > 0 fait avancer l'aiguille des minutes.
+   */
+  setTime(minutes: number) {
+    const cannon = this.cm.byId.get(this.cm.def.hands.minutes.arbor)
+    const ratio = cannon?.slip?.ratio ?? 1
+    // une minute = 1/60 de tour d'aiguille, sens horaire = angle négatif
+    this.settingSlip += ((-2 * Math.PI) / 60) * minutes / ratio
+    this.crownAngle += minutes * 0.35
+  }
+
   escapementState(): EscapementState {
     if (this.stop) {
       const A = this.amplitude()
@@ -185,7 +204,7 @@ export class MovementSim {
     for (const a of this.cm.arbors) {
       angles[a.index] =
         a.root === 'escapement'
-          ? a.ratioN * esc.alphaRel
+          ? a.ratioN * esc.alphaRel + (a.slip ? a.slip.ratio * this.settingSlip : 0)
           : a.root === 'winding'
             ? a.ratioN * this.windingAngle
             : a.root === 'rotor'
@@ -207,6 +226,7 @@ export class MovementSim {
       running: this.running,
       windingAngle: this.windingAngle,
       crownAngle: this.crownAngle,
+      hacked: this.hacked,
       hands,
     }
     return state

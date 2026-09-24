@@ -1,5 +1,6 @@
 import type { WatchDefinition } from '../engine/types'
 import { useViewer, type Focus, type Side } from '../store'
+import { SUBASSEMBLIES } from '../engine/subassemblies'
 
 export function SidePanel({ def }: { def: WatchDefinition }) {
   const open = useViewer((s) => s.panelOpen)
@@ -29,7 +30,7 @@ export function SidePanel({ def }: { def: WatchDefinition }) {
           />
           <Segmented<Focus>
             value={useViewer((s) => s.focus)}
-            onChange={(focus) => set({ focus, viewCount: useViewer.getState().viewCount + 1, ...(focus === 'escapement' && useViewer.getState().side === 'dial' ? { side: 'bridges' } : {}) })}
+            onChange={(focus) => set({ focus, viewCount: useViewer.getState().viewCount + 1, ...(focus === 'escapement' ? { side: 'dial' } : {}) })}
             options={[
               ['full', 'Ensemble'],
               ['escapement', 'Échappement'],
@@ -42,6 +43,7 @@ export function SidePanel({ def }: { def: WatchDefinition }) {
             <Toggle k="rotor" label="Rotor" />
           </div>
         </Section>
+        <Subassemblies />
         <Energy />
         <Specs def={def} />
         <Live def={def} />
@@ -88,6 +90,97 @@ function Toggle({ k, label }: { k: 'dial' | 'bridges' | 'rotor'; label: string }
   )
 }
 
+function Subassemblies() {
+  const hidden = useViewer((s) => s.hidden)
+  const isolate = useViewer((s) => s.isolate)
+  const xray = useViewer((s) => s.xray)
+  const set = useViewer((s) => s.set)
+  const toggleHidden = useViewer((s) => s.toggleHidden)
+  return (
+    <Section title="Sous-ensembles">
+      <ul className="space-y-0.5">
+        {SUBASSEMBLIES.map((s) => {
+          const off = !!hidden[s.id]
+          const iso = isolate === s.id
+          return (
+            <li key={s.id} className={`flex items-center gap-2 rounded-lg px-1.5 py-1 ${iso ? 'bg-gold/10' : ''}`}>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color, opacity: off ? 0.3 : 1 }} />
+              <span className={`flex-1 text-xs ${off ? 'text-mute line-through' : 'text-[#e2ddd4]'}`}>{s.fr}</span>
+              <button
+                aria-label={off ? `Afficher ${s.short}` : `Masquer ${s.short}`}
+                title={off ? 'Afficher' : 'Masquer'}
+                onClick={() => toggleHidden(s.id)}
+                className="rounded-md p-1 text-mute transition hover:bg-white/8 hover:text-white"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                  <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+                  {off ? <path d="M4 4l16 16" /> : <circle cx="12" cy="12" r="2.8" />}
+                </svg>
+              </button>
+              <button
+                aria-label={iso ? 'Tout afficher' : `Isoler ${s.short}`}
+                title={iso ? 'Tout afficher' : 'Isoler'}
+                onClick={() => set({ isolate: iso ? null : s.id, selected: null })}
+                className={`rounded-md p-1 transition hover:bg-white/8 ${iso ? 'text-gold' : 'text-mute hover:text-white'}`}
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                  <circle cx="12" cy="12" r="7" />
+                  <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+                </svg>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      <div className="mt-2 flex gap-2">
+        <button onClick={() => set({ xray: !xray })} className={`flex-1 rounded-lg border px-2 py-1.5 text-xs transition ${xray ? 'border-gold/40 bg-gold/10 text-gold-soft' : 'border-line text-mute hover:text-[#ece8e1]'}`}>
+          Rayons X
+        </button>
+        <button onClick={() => set({ hidden: {}, isolate: null, selected: null })} className="flex-1 rounded-lg border border-line px-2 py-1.5 text-xs text-mute transition hover:text-[#ece8e1]">
+          Tout réafficher
+        </button>
+      </div>
+    </Section>
+  )
+}
+
+function Crown() {
+  const pulled = useViewer((s) => s.crownPulled)
+  const set = useViewer((s) => s.set)
+  const hold = (dir: -1 | 1) => ({
+    onPointerDown: () => set({ setting: dir }),
+    onPointerUp: () => set({ setting: 0 }),
+    onPointerLeave: () => set({ setting: 0 }),
+    onPointerCancel: () => set({ setting: 0 }),
+  })
+  return (
+    <div className="mt-3">
+      <div className="mb-1.5 text-xs text-mute">Couronne</div>
+      <Segmented<'in' | 'out'>
+        value={pulled ? 'out' : 'in'}
+        onChange={(v) => set({ crownPulled: v === 'out', setting: 0, winding: false })}
+        options={[
+          ['in', 'Poussée · remontage'],
+          ['out', 'Tirée · mise à l’heure'],
+        ]}
+      />
+      {pulled && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <button {...hold(-1)} className="rounded-lg border border-line py-2 text-xs text-[#d9d4cb] transition active:bg-white/10">
+              ◀ Reculer
+            </button>
+            <button {...hold(1)} className="rounded-lg border border-line py-2 text-xs text-[#d9d4cb] transition active:bg-white/10">
+              Avancer ▶
+            </button>
+          </div>
+          <p className="mt-1.5 text-[11px] leading-snug text-mute">Stop-seconde : le balancier est bloqué. Maintenez pour faire glisser la chaussée et tourner les aiguilles.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Energy() {
   const hud = useViewer((s) => s.hud)
   const wrist = useViewer((s) => s.wrist)
@@ -113,11 +206,12 @@ function Energy() {
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <button
+          disabled={useViewer.getState().crownPulled}
           onPointerDown={start}
           onPointerUp={stop}
           onPointerLeave={stop}
           onPointerCancel={stop}
-          className={`rounded-lg border px-2 py-2 text-xs transition ${winding ? 'border-gold bg-gold/25 text-white' : 'border-gold/40 text-gold-soft hover:bg-gold/10'}`}
+          className={`rounded-lg border px-2 py-2 text-xs transition disabled:opacity-35 ${winding ? 'border-gold bg-gold/25 text-white' : 'border-gold/40 text-gold-soft hover:bg-gold/10'}`}
         >
           Remonter (maintenir)
         </button>
@@ -129,6 +223,7 @@ function Energy() {
         </button>
       </div>
       {!hud.running && <p className="mt-2 text-xs text-rose-300">Ressort vide : la montre est arrêtée. Remontez-la.</p>}
+      <Crown />
     </Section>
   )
 }

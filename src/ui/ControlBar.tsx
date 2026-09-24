@@ -10,6 +10,7 @@ const PHASE_COLOR: Record<string, string> = {
   chute: 'text-rose-300',
   tirage: 'text-emerald-300',
   arrêt: 'text-rose-400',
+  'stop-seconde': 'text-amber-300',
 }
 
 export function ControlBar() {
@@ -36,7 +37,7 @@ export function ControlBar() {
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor"><path d="M6 6v12l8.5-6z" /><rect x="16" y="6" width="2.5" height="12" rx="1" /></svg>
           </IconButton>
           <div className="ml-1 min-w-[88px] font-serif text-xl tabular-nums tracking-wide text-[#f3eee6]">{fmtTime(hud.displayedTime)}</div>
-          <div className={`ml-auto text-[11px] uppercase tracking-[0.16em] sm:hidden ${PHASE_COLOR[hud.phase] ?? 'text-mute'}`}>{speed <= 0.2 || !hud.running ? hud.phase : ''}</div>
+          <div className={`ml-auto text-[11px] uppercase tracking-[0.16em] sm:hidden ${PHASE_COLOR[hud.phase] ?? 'text-mute'}`}>{speed <= 0.2 || !hud.running || hud.phase === 'stop-seconde' ? hud.phase : ''}</div>
           <IconButton label={sound ? 'Couper le son' : 'Activer le son'} onClick={() => set({ sound: !sound })} className="sm:hidden">
             <SoundIcon on={sound} />
           </IconButton>
@@ -71,7 +72,7 @@ export function ControlBar() {
           </div>
         </div>
         <div className={`hidden w-24 text-center text-[11px] uppercase tracking-[0.16em] sm:block ${PHASE_COLOR[hud.phase] ?? 'text-mute'}`}>
-          {speed <= 0.2 || !hud.running ? hud.phase : `${hud.beats.toLocaleString('fr-FR')} alt.`}
+          {speed <= 0.2 || !hud.running || hud.phase === 'stop-seconde' ? hud.phase : `${hud.beats.toLocaleString('fr-FR')} alt.`}
         </div>
         <IconButton label={sound ? 'Couper le son' : 'Activer le son'} onClick={() => set({ sound: !sound })} className="hidden sm:flex">
           <SoundIcon on={sound} />

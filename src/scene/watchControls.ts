@@ -20,6 +20,8 @@ export class WatchControls {
   panTarget = new THREE.Vector2()
   /** Point du mouvement à garder au centre (repère monde), ou null. */
   focusWorld: THREE.Vector3 | null = null
+  /** L'utilisateur a déplacé le cadrage à la main : on ne recentre plus automatiquement. */
+  userPanned = false
   interacting = false
   private pointers = new Map<number, { x: number; y: number; button: number; shift: boolean }>()
   private lastPinch = 0
@@ -28,6 +30,9 @@ export class WatchControls {
   minDist = 12
   maxDist = 260
   onUserInput: () => void = () => {}
+  /** Toucher bref sans déplacement (sélection d'une pièce). */
+  onTap: (clientX: number, clientY: number) => void = () => {}
+  private downAt = { x: 0, y: 0, t: 0, moved: 0 }
 
   constructor(el: HTMLElement) {
     this.el = el
@@ -62,6 +67,8 @@ export class WatchControls {
   private down = (e: PointerEvent) => {
     this.el.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button, shift: e.shiftKey })
+    if (this.pointers.size === 1) this.downAt = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 }
+    else this.downAt.moved = Infinity
     this.interacting = true
     this.animating = false
     this.vel.set(0, 0)
@@ -78,6 +85,7 @@ export class WatchControls {
     if (!p) return
     const dx = e.clientX - p.x
     const dy = e.clientY - p.y
+    this.downAt.moved += Math.abs(dx) + Math.abs(dy)
     p.x = e.clientX
     p.y = e.clientY
     const h = this.el.clientHeight || 1
@@ -92,12 +100,14 @@ export class WatchControls {
       this.panTarget.y += (mid.y - this.lastMid.y) * worldPerPx
       this.lastMid.copy(mid)
       this.focusWorld = null
+      this.userPanned = true
       return
     }
     if (p.button === 2 || p.shift) {
       this.panTarget.x -= dx * worldPerPx
       this.panTarget.y += dy * worldPerPx
       this.focusWorld = null
+      this.userPanned = true
       return
     }
     const k = 0.0065
@@ -106,7 +116,12 @@ export class WatchControls {
   }
 
   private up = (e: PointerEvent) => {
+    const was = this.pointers.has(e.pointerId)
     this.pointers.delete(e.pointerId)
+    if (was && this.pointers.size === 0 && this.downAt.moved < 6 && performance.now() - this.downAt.t < 450) {
+      this.vel.set(0, 0)
+      this.onTap(e.clientX, e.clientY)
+    }
     if (this.pointers.size < 2) this.lastPinch = 0
     if (this.pointers.size === 0) this.interacting = false
   }

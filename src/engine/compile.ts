@@ -30,6 +30,11 @@ export interface CompiledArbor {
   ratio: Rational
   ratioN: number
   components: CompiledComponent[]
+  /**
+   * Axes situés après un accouplement à friction (chaussée) : ils peuvent glisser
+   * pendant la mise à l'heure. `ratio` = rotation / glissement de la chaussée.
+   */
+  slip?: { base: string; ratio: number }
 }
 
 export interface EscapementFrame {
@@ -174,6 +179,7 @@ export function compileWatch(def: WatchDefinition): CompiledMovement {
     [def.arbors.find((a) => a.components.some((c) => c.kind === 'rotor')) && byId.get(def.arbors.find((a) => a.components.some((c) => c.kind === 'rotor'))!.id), 'rotor'],
   ]
   const visited = new Set<string>()
+  const slipBase = new Map<string, string>()
   for (const [root, kind] of roots) {
     if (!root) continue
     root.root = kind
@@ -197,12 +203,18 @@ export function compileWatch(def: WatchDefinition): CompiledMovement {
         }
         other.ratio = mul(cur.ratio, r)
         other.root = kind
+        const base = l.kind === 'friction' ? other.def.id : slipBase.get(cur.def.id)
+        if (base) slipBase.set(other.def.id, base)
         visited.add(other.def.id)
         queue.push(other)
       }
     }
   }
   for (const a of byId.values()) a.ratioN = toNumber(a.ratio)
+  for (const [id, base] of slipBase) {
+    const a = byId.get(id)!
+    a.slip = { base, ratio: a.ratioN / byId.get(base)!.ratioN }
+  }
 
   // --- 4. Échappement (avant le calage : la roue impose sa phase) ---
   const E = escapeArbor.pos

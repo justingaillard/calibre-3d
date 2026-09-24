@@ -138,3 +138,82 @@ test('au moins une montre déclarée', () => {
   expect(watches.length).toBeGreaterThan(0)
   expect(deg(180)).toBeCloseTo(Math.PI)
 })
+
+import { buildChains, buildFlow } from '../src/engine/flow'
+
+for (const def of watches) {
+  describe(`${def.id} — flux d'énergie`, () => {
+    const cm = compileWatch(def)
+    const flow = buildFlow(cm)
+    const chains = buildChains(cm, flow)
+
+    test('la marche va du barillet au balancier en passant par l’échappement', () => {
+      const marche = chains.find((c) => c.id === 'marche')!
+      expect(marche.path[marche.path.length - 1]).toBe('balancier')
+      expect(marche.path).toContain(def.regulator.escapeArbor)
+      expect(marche.path).toContain('ancre')
+    })
+
+    test('les aiguilles sont alimentées par la chaussée (friction) et la minuterie', () => {
+      const aff = chains.find((c) => c.id === 'affichage')!
+      expect(aff.path[aff.path.length - 1]).toBe('aiguilles')
+      expect(flow.some((e) => e.kind === 'friction')).toBe(true)
+    })
+
+    test('chaque arête relie deux pièces distinctes, sans doublon', () => {
+      const keys = flow.map((e) => `${e.from}>${e.to}`)
+      expect(new Set(keys).size).toBe(keys.length)
+      for (const e of flow) expect(e.from).not.toBe(e.to)
+    })
+
+    test('mise à l’heure : seuls chaussée, minuterie et roue des heures glissent', () => {
+      const slipping = cm.arbors.filter((a) => a.slip).map((a) => a.def.id).sort()
+      for (const id of slipping) expect(cm.byId.get(id)!.root).toBe('escapement')
+      expect(slipping).toContain(def.hands.minutes.arbor)
+      expect(slipping).toContain(def.hands.hours.arbor)
+      expect(slipping).not.toContain(def.regulator.escapeArbor)
+    })
+  })
+}
+
+describe('couronne tirée (stop-seconde et mise à l’heure)', () => {
+  const cm = compileWatch(watches.find((w) => w.id === 'generic-2824')!)
+  test('le balancier et la trotteuse s’arrêtent, la réserve ne baisse pas', () => {
+    const sim = new MovementSim(cm, { reserveFraction: 0.5 })
+    sim.advance(3)
+    sim.hacked = true
+    const a = sim.evaluate()
+    const secondsBefore = a.hands.seconds
+    const phiBefore = a.esc.phi
+    const reserveBefore = sim.reserveH
+    sim.advance(20)
+    const b = sim.evaluate()
+    expect(b.hands.seconds).toBe(secondsBefore)
+    expect(b.esc.phi).toBe(phiBefore)
+    expect(sim.reserveH).toBe(reserveBefore)
+  })
+  test('tourner la couronne : +60 min = un tour de minutes et 1/12 de tour des heures, rouage immobile', () => {
+    const sim = new MovementSim(cm)
+    sim.hacked = true
+    const a = sim.evaluate()
+    const center = a.angles[cm.byId.get('center')!.index]
+    const m0 = a.hands.minutes
+    const h0 = a.hands.hours
+    sim.setTime(60)
+    const b = sim.evaluate()
+    expect(b.hands.minutes - m0).toBeCloseTo(-2 * Math.PI, 9)
+    expect(b.hands.hours - h0).toBeCloseTo(-Math.PI / 6, 9)
+    expect(b.angles[cm.byId.get('center')!.index]).toBe(center)
+  })
+})
+
+import { palletFork } from '../src/three/geometry/parts'
+
+describe('géométrie 3D de l’échappement', () => {
+  test('les deux palettes produisent bien un volume', () => {
+    const cm = compileWatch(watches.find((w) => w.id === 'generic-2824')!)
+    const f = palletFork(cm.escapement.geometry, cm.def.regulator.level.escape)
+    expect(f.stones.getAttribute('position').count).toBeGreaterThan(20)
+    expect(f.body.getAttribute('position').count).toBeGreaterThan(100)
+  })
+})
