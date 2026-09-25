@@ -47,10 +47,12 @@ export interface MaterialSet {
   gold: THREE.MeshPhysicalMaterial
 }
 
-let cached: { q: Quality; set: MaterialSet } | null = null
+/** Un jeu par palier : la vitrine et le visualiseur partagent les mêmes matériaux. */
+const sets = new Map<Quality, MaterialSet>()
 
 export function getMaterials(quality: Quality): MaterialSet {
-  if (cached && cached.q === quality) return cached.set
+  const hit = sets.get(quality)
+  if (hit) return hit
   const size = quality === 'medium' ? 512 : 1024
   const f = finishMaps(size)
 
@@ -154,11 +156,11 @@ export function getMaterials(quality: Quality): MaterialSet {
       clearcoat: 0.7,
       clearcoatRoughness: 0.08,
     }),
-    ink: new THREE.MeshPhysicalMaterial({ color: '#15171a', roughness: 0.55, metalness: 0, transparent: true, alphaTest: 0.35 }),
+    ink: new THREE.MeshPhysicalMaterial({ color: '#15171a', roughness: 0.55, metalness: 0, transparent: true, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     handPolished: m({ color: new THREE.Color('#eceef2'), roughness: 0.12 }),
     gold: m({ color: new THREE.Color('#f5cf7d'), roughness: 0.12 }),
   }
   for (const mat of Object.values(set)) (mat as THREE.Material).dithering = true
-  cached = { q: quality, set }
+  sets.set(quality, set)
   return set
 }

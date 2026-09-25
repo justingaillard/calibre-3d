@@ -143,7 +143,7 @@ export interface CaliberInfo {
 export interface GlbDef {
   /** Chemin sous public/, ex. '/models/ma-montre.glb'. */
   src: string
-  /** Noms des objets du GLB à faire tourner (voir l'outil ?debug=glb). */
+  /** Noms des objets du GLB à faire tourner (inspecteur : #/debug/glb?src=… ou npm run glb:inspect). */
   hands?: { hour?: string; minute?: string; second?: string }
   /** Correction d'orientation (degrés) si le cadran ne regarde pas vers +Z. */
   rotationDeg?: [number, number, number]
@@ -233,6 +233,8 @@ export interface ComingWatch {
 }
 
 export type CatalogEntry = WatchDefinition | ComingWatch
+/** Entrée de la vitrine : toujours habillée (habillage par défaut si le fichier n'en déclare pas). */
+export type ShowcaseEntry = CatalogEntry & { exterior: ExteriorDef }
 export const hasMovement = (e: CatalogEntry): e is WatchDefinition => !('status' in e)
 export const defineComing = (w: Omit<ComingWatch, 'status'>): ComingWatch => ({ ...w, status: 'coming' })
 

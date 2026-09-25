@@ -1,23 +1,24 @@
 /**
  * Habillage procédural d'une montre (boîte, lunette, glace, cadran, aiguilles,
- * couronne, fond, bracelet) posé sur un coussin de présentation.
+ * couronne, fond, bracelet) ; présentée debout sur son bracelet fermé.
  *
  * Repère « tête » : XY = plan du cadran (+Y = 12 h, +X = 3 h), +Z vers
  * l'observateur, origine au centre de la boîte. Aucun logo, aucun design copié :
  * seules les familles (plongée, habillée rectangulaire…) sont évoquées.
  */
 import * as THREE from 'three'
-import type { CatalogEntry, ExteriorDef } from '../engine/types'
+import { type ExteriorDef, type ShowcaseEntry, hasMovement } from '../engine/types'
 import { type Poly, type Pt, circle, difference, extrude, lathe, merge, offset, open, simplify, toShapes, union } from '../three/geometry/shapes'
 import { dauphineHand } from '../three/geometry/parts'
-import { getMaterials } from '../three/materials'
+import { type Quality, getMaterials } from '../three/materials'
 import { X } from './exteriorMaterials'
+import { dialPrint, fontsReady, makeCanvas, subdialSpot } from '../three/dialPrint'
 
 export type FadeGroup = 'strap' | 'caseback' | 'case' | 'dial'
 
 export interface ExteriorModel {
   group: THREE.Group
-  /** Tête de montre (sans bracelet ni coussin) : c'est elle qui se retourne à la transition. */
+  /** Tête de montre (sans bracelet) : c'est elle qui se retourne à la transition. */
   head: THREE.Group
   /** Emplacement du mouvement : position z et échelle (s, s, −s), comme dans le visualiseur. */
   movementSlot: THREE.Group
@@ -47,8 +48,10 @@ function roundedRect(w: number, h: number, r: number): Poly {
 /** Permutation (x,y,z) → (z,x,y) : une forme tracée en (Y,Z) puis extrudée le long de X. */
 const toSideways = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)
 
-export function buildExterior(entry: CatalogEntry): ExteriorModel {
-  const ex = entry.exterior as ExteriorDef
+export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorModel {
+  const ex = entry.exterior
+  /** Définition des impressions (cadran, lunette) : 2048 px sur ordinateur, 1024 sur mobile. */
+  const printPx = quality === 'medium' ? 1024 : 2048
   const c = ex.case
   const T = c.thickness
   const zBack = -0.45 * T
@@ -82,7 +85,11 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
   /** Enregistre un maillage (simple ou instancié) : matériaux propres, ombres, groupe de fondu. */
   const reg = (mesh: THREE.Mesh, fg: FadeGroup) => {
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material)
-    mesh.castShadow = mesh.receiveShadow = true
+    // un verre (saphir, loupe) laisse passer la lumière : il ne projette pas d'ombre
+    const glass = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.transparent)
+    mesh.userData.castsShadow = !glass
+    mesh.castShadow = !glass
+    mesh.receiveShadow = true
     disposables.push(mesh.geometry)
     fade[fg].push(mesh)
     return mesh
@@ -100,6 +107,8 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
   let crystalShape: Poly
   let dialShape: Poly
   let backShape: Poly | null = null
+  /** Ouverture intérieure de la boîte (logement du mouvement). */
+  let innerShape: Poly
   if (round) {
     const Ri = R - 2.6
     add(
@@ -145,6 +154,7 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
     disposables.push(lugGeo)
     crystalShape = circle(0, 0, hasBezel && ex.bezel.kind !== 'plain' ? R - 4.1 : R - 1.6, 128)
     dialShape = circle(0, 0, R - 2.3, 160)
+    innerShape = circle(0, 0, Ri - 0.05, 128)
   } else {
     const r = Math.min(W, H) * (c.shape === 'rect' ? 0.1 : 0.16)
     // brancards : les flancs se prolongent en cornes
@@ -152,7 +162,10 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
     const inner = c.lugWidth / 2 + 0.2
     for (const s of [1, -1]) bars.push(roundedRect(W / 2 - inner, H + 2 * lugLen, 1.2).map(([x, y]) => [x + s * (inner + (W / 2 - inner) / 2), y] as Pt))
     const outline = open(union([roundedRect(W, H, r), ...bars]), 0.6).map((p) => simplify(p, 0.004, 0.04))
-    add(extrude(toShapes(outline), zBack + 1.1, caseTop, { bevel: 1.1 }), [metalPol, metalPol], 'case')
+    // carrure creuse : le mouvement se voit par le fond quand il devient transparent
+    // (paroi de 2 mm : l'anglage de 0,9 mm de chaque côté ne doit pas la traverser)
+    innerShape = roundedRect(W - 4.0, H - 4.0, Math.max(0.6, r - 1.8))
+    add(extrude(toShapes(outline, [innerShape]), zBack + 1.1, caseTop, { bevel: 0.9 }), [metalPol, metalPol], 'case')
     crystalShape = roundedRect(W - 3.4, H - 3.8, Math.max(0.8, r - 1.2))
     dialShape = roundedRect(W - 3.8, H - 4.2, Math.max(0.6, r - 1.4))
     backShape = roundedRect(W - 1.6, H - 1.6, Math.max(1, r - 0.4))
@@ -190,9 +203,9 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
         ex.bezel.kind === 'diver' ? X.ceramic(ex.bezel.color ?? '#0b0c0e') : X.anodized(ex.bezel.color ?? '#0c0d10')
       add(extrude(toShapes([circle(0, 0, R - 1.05, 128)], [circle(0, 0, R - 4.1, 128)]), zTop - 0.55, zTop - 0.25, { bevel: 0.05, uv: 'circular', uvRadius: R }), [insertMat, metalPol], 'case')
       const print = new THREE.Mesh(new THREE.PlaneGeometry(2 * R, 2 * R), own(X.ink('#d9dce0')))
-      ;(print.material as THREE.MeshStandardMaterial).alphaMap = bezelPrint(R, ex.bezel.kind)
+      ;(print.material as THREE.MeshStandardMaterial).alphaMap = bezelPrint(R, ex.bezel.kind, printPx)
       ;(print.material as THREE.MeshStandardMaterial).color = new THREE.Color('#e3e6ea')
-      print.position.z = zTop - 0.245
+      print.position.z = zTop - 0.235
       head.add(print)
       fade.case.push(print)
       disposables.push(print.geometry)
@@ -277,8 +290,18 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
     : extrude(toShapes([backShape!]), zBack, zBack + 1.2, { bevel: 0.4 })
   add(back, round ? metalBruLathe : metalBru, 'caseback')
 
+  // ------------------------------------------------------------------ cercle d'emboîtage
+  // bague qui tient le mouvement dans la boîte : on la voit autour du mouvement
+  // quand le fond devient transparent
+  const scale = ex.movementScale ?? 1
+  const dialDepth = hasMovement(entry) ? -entry.dial.level : 1.86
+  const mvR = entry.caliber.diameterMm / 2 + 0.15
+  const ringTop = dialZ - 0.42 - 0.3 * scale - 0.05
+  const ringBot = zBack + (round ? 1.35 : 1.2)
+  if (ringTop - ringBot > 0.3) add(extrude(toShapes([innerShape], [circle(0, 0, mvR, 128)]), ringBot, ringTop, { bevel: 0.1 }), [X.brushed('steel', 1), X.polished('steel')], 'case')
+
   // ------------------------------------------------------------------ cadran
-  const M = getMaterials('high')
+  const M = getMaterials(quality)
   const d = ex.dial
   const dialRadius = round ? R - 2.3 : Math.max(W, H) / 2
   let dialPoly: Poly[] = [dialShape]
@@ -293,8 +316,8 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
   const dark = new THREE.Color(d.color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.4
   const inkColor = dark ? '#eceff2' : '#16181c'
   const printMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * dialRadius, 2 * dialRadius), own(X.ink(inkColor)))
-  ;(printMesh.material as THREE.MeshStandardMaterial).alphaMap = dialPrint(ex, dialRadius, round, W, H)
-  printMesh.position.z = dialZ + 0.004
+  ;(printMesh.material as THREE.MeshStandardMaterial).alphaMap = dialPrint(ex.dial, dialRadius, round, W, H, printPx)
+  printMesh.position.z = dialZ + 0.015
   head.add(printMesh)
   fade.dial.push(printMesh)
   disposables.push(printMesh.geometry)
@@ -415,7 +438,7 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
     } else add(extrude(toShapes([circle(0, -reach * 0.2, 0.5, 24)]), z - 0.06, z, {}), col, 'dial', secondHand)
   }
 
-  // ------------------------------------------------------------------ bracelet et coussin
+  // ------------------------------------------------------------------ bracelet
   const lugY = (round ? R : H / 2) + lugLen - 1.2
   const zL = round ? caseTop - 0.7 - 3.2 - 1.2 : zBack + 2.8
   const path = new THREE.CatmullRomCurve3(
@@ -435,10 +458,8 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
     false,
     'centripetal',
   )
+  // présentation de catalogue : la montre tient debout sur son bracelet fermé
   const strapW = c.lugWidth - 0.4
-  const cushion = add(new THREE.SphereGeometry(1, 48, 32), X.velvet(), 'strap', group)
-  cushion.scale.set(26, lugY + 2.4, 11.5)
-  cushion.position.set(0, 0, zL - 14)
   if (ex.strap.kind === 'bracelet') bracelet(path, strapW, c.metal, reg, group)
   else leatherStrap(path, strapW, ex.strap.kind, ex.strap.color ?? '#2a1a12', reg, group, c.metal)
 
@@ -470,8 +491,8 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
   update(new Date())
 
   // ------------------------------------------------------------------ emplacement du mouvement
-  const scale = ex.movementScale ?? 1
-  const slotZ = dialZ - 0.12 - 1.5 * scale
+  // la face du cadran du mouvement affleure juste sous le cadran de l'habillage
+  const slotZ = dialZ - 0.42 - scale * dialDepth
   const movementSlot = new THREE.Group()
   movementSlot.position.set(0, 0, slotZ)
   movementSlot.scale.set(scale, scale, -scale)
@@ -495,7 +516,7 @@ export function buildExterior(entry: CatalogEntry): ExteriorModel {
           mat.transparent = o < 0.999 || !!mat.userData.baseTransparent
           mat.depthWrite = o >= 0.999 && !mat.userData.baseTransparent
         }
-        mesh.castShadow = o > 0.5
+        mesh.castShadow = !!mesh.userData.castsShadow && o > 0.5
       }
     },
     dispose() {
@@ -524,138 +545,8 @@ function dateSpot(at: 3 | 6, r: number): Pt {
   return at === 3 ? [r * 0.66, 0] : [0, -r * 0.62]
 }
 
-function subdialSpot(at: 3 | 6 | 9, r: number): Pt {
-  const k = r * 0.46
-  return at === 3 ? [k, 0] : at === 9 ? [-k, 0] : [0, -k]
-}
-
-function makeCanvas(px: number) {
-  const cv = document.createElement('canvas')
-  cv.width = cv.height = px
-  return [cv, cv.getContext('2d')!] as const
-}
-
-function fontsReady(t: THREE.Texture, draw: () => void) {
-  if (typeof document !== 'undefined' && document.fonts)
-    document.fonts.ready.then(() => {
-      draw()
-      t.needsUpdate = true
-    })
-}
-
-const ROMAN = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI']
-
-/** Impression du cadran (masque alpha) : minuterie, chiffres, inscriptions. */
-function dialPrint(ex: ExteriorDef, radius: number, round: boolean, W: number, H: number) {
-  const px = 2048
-  const [cv, g] = makeCanvas(px)
-  const k = px / (2 * radius)
-  const d = ex.dial
-  const draw = () => {
-    g.setTransform(1, 0, 0, 1, 0, 0)
-    g.clearRect(0, 0, px, px)
-    g.translate(px / 2, px / 2)
-    g.fillStyle = '#fff'
-    g.strokeStyle = '#fff'
-    // point du bord de la minuterie dans la direction a (cercle ou rectangle)
-    const edge = (a: number, inset: number) => {
-      if (round) return (radius - inset) * k
-      const hw = W / 2 - 2.1 - inset
-      const hh = H / 2 - 2.3 - inset
-      const c = Math.abs(Math.cos(a))
-      const s = Math.abs(Math.sin(a))
-      return Math.min(hw / (c || 1e-6), hh / (s || 1e-6)) * k
-    }
-    for (let i = 0; i < 60; i++) {
-      const a = Math.PI / 2 - (i / 60) * TAU
-      const five = i % 5 === 0
-      const r0 = edge(a, d.railway ? 1.2 : 0.35)
-      const len = (five ? 0.9 : 0.5) * k
-      g.save()
-      g.rotate(-a + Math.PI / 2)
-      const w = (five ? 0.16 : 0.08) * k
-      if (!(d.indices === 'diver' && five)) g.fillRect(-w / 2, -r0, w, d.railway ? 0.55 * k : len)
-      g.restore()
-    }
-    if (d.railway) {
-      g.lineWidth = 0.05 * k
-      for (const inset of [1.2, 0.65]) {
-        g.beginPath()
-        for (let i = 0; i <= 240; i++) {
-          const a = (i / 240) * TAU
-          const r = edge(a, inset)
-          const x = r * Math.cos(a)
-          const y = -r * Math.sin(a)
-          if (i === 0) g.moveTo(x, y)
-          else g.lineTo(x, y)
-        }
-        g.stroke()
-      }
-    }
-    if (d.indices === 'roman' || d.indices === 'arabic') {
-      g.textAlign = 'center'
-      g.textBaseline = 'middle'
-      for (let h = 0; h < 12; h++) {
-        const a = Math.PI / 2 - (h * TAU) / 12
-        const r = edge(a, d.railway ? 3.4 : 2.6)
-        const size = (round ? 2.3 : 2.7) * k
-        g.save()
-        g.translate(r * Math.cos(a), -r * Math.sin(a))
-        // chiffres romains rayonnants (la base tournée vers le centre)
-        if (d.indices === 'roman') g.rotate(-a + Math.PI / 2)
-        g.font = `${d.indices === 'roman' ? 500 : 400} ${size}px "Cormorant Garamond", Georgia, serif`
-        g.scale(d.indices === 'roman' ? 0.72 : 1, 1)
-        g.fillText(d.indices === 'roman' ? ROMAN[h] : String(h === 0 ? 12 : h), 0, 0)
-        g.restore()
-      }
-    }
-    // compteurs : graduations
-    for (const sd of d.subdials ?? []) {
-      const p = subdialSpot(sd.at, radius)
-      const rs = radius * 0.26
-      for (let i = 0; i < 60; i++) {
-        const a = (i / 60) * TAU
-        const five = i % 5 === 0
-        g.save()
-        g.translate(p[0] * k, -p[1] * k)
-        g.rotate(a)
-        g.fillRect(-0.03 * k, -rs * k, 0.06 * k, (five ? 0.55 : 0.3) * k)
-        g.restore()
-      }
-    }
-    // réserve de marche : arc gradué
-    if (d.powerReserve) {
-      const cx = -radius * 0.42 * k
-      const cy = radius * 0.2 * k
-      g.lineWidth = 0.06 * k
-      g.beginPath()
-      g.arc(cx, cy, 3.6 * k, -Math.PI / 2 - 0.9, -Math.PI / 2 + 0.9)
-      g.stroke()
-      g.font = `500 ${0.9 * k}px "Inter", sans-serif`
-      g.textAlign = 'center'
-      g.fillText('0', cx + 3.9 * k * Math.cos(-Math.PI / 2 - 0.95), cy + 3.9 * k * Math.sin(-Math.PI / 2 - 0.95))
-      g.fillText('72', cx + 4.2 * k * Math.cos(-Math.PI / 2 + 0.95), cy + 4.2 * k * Math.sin(-Math.PI / 2 + 0.95))
-    }
-    // inscriptions génériques
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    const lines = d.text ?? []
-    lines.forEach((t, i) => {
-      g.font = `${i === 0 ? 600 : 400} ${(i === 0 ? 0.95 : 0.7) * k}px "Inter", Helvetica, sans-serif`
-      g.fillText(t, 0, (radius * 0.42 + i * 1.3) * k)
-    })
-  }
-  draw()
-  const t = new THREE.CanvasTexture(cv)
-  t.colorSpace = THREE.NoColorSpace
-  t.anisotropy = 8
-  fontsReady(t, draw)
-  return t
-}
-
 /** Lunette : échelle 60 min de plongée ou échelle tachymétrique. */
-function bezelPrint(R: number, kind: 'diver' | 'tachymeter') {
-  const px = 2048
+function bezelPrint(R: number, kind: 'diver' | 'tachymeter', px = 2048) {
   const [cv, g] = makeCanvas(px)
   const k = px / (2 * R)
   const draw = () => {

@@ -1,6 +1,9 @@
 import type { WatchDefinition } from '../engine/types'
 import { useViewer, type Focus, type Side } from '../store'
 import { SUBASSEMBLIES } from '../engine/subassemblies'
+import { WINDING_FR, frequencyLabel } from '../showcase/filter'
+
+const hasRotor = (def: WatchDefinition) => def.arbors.some((a) => a.components.some((c) => c.kind === 'rotor'))
 
 export function SidePanel({ def }: { def: WatchDefinition }) {
   const open = useViewer((s) => s.panelOpen)
@@ -37,14 +40,14 @@ export function SidePanel({ def }: { def: WatchDefinition }) {
               ['balance', 'Balancier'],
             ]}
           />
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className={`mt-3 grid gap-2 ${hasRotor(def) ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <Toggle k="dial" label="Cadran" />
             <Toggle k="bridges" label="Ponts" />
-            <Toggle k="rotor" label="Rotor" />
+            {hasRotor(def) && <Toggle k="rotor" label="Rotor" />}
           </div>
         </Section>
         <Subassemblies />
-        <Energy />
+        <Energy auto={hasRotor(def)} />
         <Specs def={def} />
         <Live def={def} />
       </aside>
@@ -181,7 +184,7 @@ function Crown() {
   )
 }
 
-function Energy() {
+function Energy({ auto }: { auto: boolean }) {
   const hud = useViewer((s) => s.hud)
   const wrist = useViewer((s) => s.wrist)
   const winding = useViewer((s) => s.winding)
@@ -204,7 +207,7 @@ function Energy() {
         <span>Amplitude du balancier</span>
         <span className="tabular-nums text-[#ece8e1]">{Math.round(hud.amplitudeDeg)}°</span>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className={`mt-3 grid gap-2 ${auto ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <button
           disabled={useViewer.getState().crownPulled}
           onPointerDown={start}
@@ -215,12 +218,14 @@ function Energy() {
         >
           Remonter (maintenir)
         </button>
-        <button
-          onClick={() => set({ wrist: !wrist })}
-          className={`rounded-lg border px-2 py-2 text-xs transition ${wrist ? 'border-gold/40 bg-gold/10 text-gold-soft' : 'border-line text-mute hover:text-[#ece8e1]'}`}
-        >
-          {wrist ? 'Au poignet ✓' : 'Porter au poignet'}
-        </button>
+        {auto && (
+          <button
+            onClick={() => set({ wrist: !wrist })}
+            className={`rounded-lg border px-2 py-2 text-xs transition ${wrist ? 'border-gold/40 bg-gold/10 text-gold-soft' : 'border-line text-mute hover:text-[#ece8e1]'}`}
+          >
+            {wrist ? 'Au poignet ✓' : 'Porter au poignet'}
+          </button>
+        )}
       </div>
       {!hud.running && <p className="mt-2 text-xs text-rose-300">Ressort vide : la montre est arrêtée. Remontez-la.</p>}
       <Crown />
@@ -231,8 +236,8 @@ function Energy() {
 function Specs({ def }: { def: WatchDefinition }) {
   const c = def.caliber
   const rows: [string, string][] = [
-    ['Fréquence', `${c.vph.toLocaleString('fr-FR')} alt/h · ${(c.vph / 7200).toLocaleString('fr-FR')} Hz`],
-    ['Remontage', c.winding === 'automatic' ? 'Automatique' : c.winding === 'manual' ? 'Manuel' : 'Quartz'],
+    ['Fréquence', frequencyLabel(def)],
+    ['Remontage', WINDING_FR[c.winding]],
     ['Réserve de marche', `${c.powerReserveH} h`],
     ['Rubis', `${c.jewels}`],
     ['Diamètre · hauteur', `${c.diameterMm.toLocaleString('fr-FR')} · ${c.heightMm.toLocaleString('fr-FR')} mm`],
@@ -268,7 +273,7 @@ function Live({ def }: { def: WatchDefinition }) {
   const rows: [string, string][] = [
     ['Balancier', `${hz.toLocaleString('fr-FR')} oscillations/s`],
     ["Roue d'échappement", `${escRpm.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} tr/min`],
-    ['Trotteuse', '1 tour / 60 s · 8 sauts/s'],
+    ['Trotteuse', def.hands.seconds ? `1 tour / 60 s · ${(def.caliber.vph / 3600).toLocaleString('fr-FR')} sauts/s` : 'aucune (heures et minutes)'],
     ['Alternances comptées', hud.beats.toLocaleString('fr-FR')],
     ['Temps simulé', `${hud.simTime.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`],
   ]

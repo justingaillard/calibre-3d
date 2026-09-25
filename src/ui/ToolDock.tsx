@@ -1,5 +1,6 @@
 import { useViewer } from '../store'
-import { TOUR, TOUR_BASE } from './tour'
+import { TOUR_BASE } from './tour'
+import { useTour } from './useTour'
 
 /** Outils de visualisation, juste au-dessus de la barre de temps. */
 export function ToolDock() {
@@ -8,6 +9,7 @@ export function ToolDock() {
   const flow = useViewer((s) => s.flow)
   const tour = useViewer((s) => s.tour)
   const set = useViewer((s) => s.set)
+  const steps = useTour()
   const exploded = explode > 0.001
 
   return (
@@ -28,7 +30,7 @@ export function ToolDock() {
           <Tool
             label="Visite"
             active={tour !== null}
-            onClick={() => set(tour === null ? { ...TOUR_BASE, ...TOUR[0].patch, tour: 0, panelOpen: false, viewCount: useViewer.getState().viewCount + 1 } : { ...TOUR_BASE, tour: null })}
+            onClick={() => set(tour === null ? { ...TOUR_BASE, ...steps[0]?.patch, tour: 0, panelOpen: false, viewCount: useViewer.getState().viewCount + 1 } : { ...TOUR_BASE, tour: null })}
           >
             <path d="M5 19V5l7 4 7-4v14l-7-4z" />
           </Tool>

@@ -36,6 +36,11 @@ export class WatchControls {
 
   constructor(el: HTMLElement) {
     this.el = el
+  }
+
+  /** Branche les écouteurs (à appeler dans un effet, avec `dispose` au nettoyage). */
+  attach() {
+    const el = this.el
     el.style.touchAction = 'none'
     el.addEventListener('pointerdown', this.down)
     el.addEventListener('pointermove', this.move)
@@ -46,6 +51,8 @@ export class WatchControls {
   }
 
   dispose() {
+    this.pointers.clear()
+    this.interacting = false
     const el = this.el
     el.removeEventListener('pointerdown', this.down)
     el.removeEventListener('pointermove', this.move)

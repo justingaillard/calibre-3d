@@ -34,6 +34,8 @@ interface ViewerState {
   filters: Filters
   /** Ouverture en cours : de la vitrine vers le mouvement. */
   opening: string | null
+  /** Fermeture en cours : du mouvement vers la vitrine (la montre se referme). */
+  closing: string | null
   credits: boolean
   glbSrc: string | null
   playing: boolean
@@ -75,6 +77,7 @@ export const useViewer = create<ViewerState>((set) => ({
   hovered: null,
   filters: { winding: 'all', family: 'all', complication: 'all' },
   opening: null,
+  closing: null,
   credits: false,
   glbSrc: null,
   playing: true,

@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import type { CatalogEntry, GlbDef } from '../engine/types'
+import type { GlbDef, ShowcaseEntry } from '../engine/types'
 import type { ExteriorModel, FadeGroup } from './exterior'
 
 const loader = new GLTFLoader()
@@ -47,7 +47,7 @@ function pointingAngle(obj: THREE.Object3D, pivotWorld: THREE.Vector3) {
   return Math.atan2(c.y, c.x) - Math.PI / 2
 }
 
-export async function loadGlbExterior(entry: CatalogEntry, glb: GlbDef): Promise<ExteriorModel | null> {
+export async function loadGlbExterior(entry: ShowcaseEntry, glb: GlbDef): Promise<ExteriorModel | null> {
   const scene = await loadGlb(glb.src)
   if (!scene) return null
   const group = new THREE.Group()
@@ -60,8 +60,10 @@ export async function loadGlbExterior(entry: CatalogEntry, glb: GlbDef): Promise
   scene.traverse((o) => {
     const m = o as THREE.Mesh
     if (!m.isMesh) return
-    m.castShadow = m.receiveShadow = true
     m.material = Array.isArray(m.material) ? m.material.map((x) => x.clone()) : m.material.clone()
+    // les verres du modèle ne projettent pas d'ombre
+    m.castShadow = !(Array.isArray(m.material) ? m.material : [m.material]).some((x) => x.transparent)
+    m.receiveShadow = true
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
       mat.userData.baseOpacity = mat.opacity
       mat.userData.baseTransparent = mat.transparent
@@ -77,7 +79,7 @@ export async function loadGlbExterior(entry: CatalogEntry, glb: GlbDef): Promise
     if (!name) continue
     const obj = scene.getObjectByName(name)
     if (!obj) {
-      console.warn(`[calibre] aiguille « ${name} » absente du modèle ${glb.src} (voir ?debug=glb)`)
+      console.warn(`[calibre] aiguille « ${name} » absente du modèle ${glb.src} (inspecteur : #/debug/glb?src=${glb.src})`)
       continue
     }
     const pivot = new THREE.Group()

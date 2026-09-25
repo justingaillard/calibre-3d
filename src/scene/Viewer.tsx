@@ -2,26 +2,35 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer, PerformanceMonitor } from '@react-three/drei'
 import { Bloom, DepthOfField, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { ToneMappingMode, type DepthOfFieldEffect } from 'postprocessing'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { compileWatch } from '../engine/compile'
 import { MovementSim, type MovementState } from '../engine/movement'
 import type { WatchDefinition } from '../engine/types'
-import { buildMovement } from '../three/buildMovement'
 import type { Quality } from '../three/materials'
 import { detectQuality, useViewer } from '../store'
 import { ticker } from '../audio/ticker'
+import { watchById } from '../watches'
+import { Showcase } from '../showcase/Showcase'
+import { GlbDebugScene } from '../showcase/GlbDebug'
 import { WatchControls, presetQuat } from './watchControls'
 import { lookOf } from './looks'
 import { ghostMaterial } from '../three/appearance'
+import { getMovement, handoff } from './movementCache'
+import { MID_LEVEL, SHADOW_NEAR, applyViewOffset, frameDistance, safeRect, setShadowSpan } from './framing'
 
-/** Centre de l'épaisseur du mouvement (niveau), pour tourner autour du milieu. */
-const MID_LEVEL = 1.0
-
-export function Viewer({ def }: { def: WatchDefinition }) {
+/**
+ * Scène unique de l'application : un seul canevas, un seul studio et un seul
+ * post-traitement pour la vitrine, le visualiseur et l'inspecteur de modèles.
+ * Les transitions passent d'un écran à l'autre sans recréer le contexte WebGL.
+ */
+export function Stage() {
   const qPref = useViewer((s) => s.quality)
   const quality: Quality = qPref === 'auto' ? detectQuality() : qPref
   const [dpr, setDpr] = useState(quality === 'ultra' ? 2 : 1.75)
+  const screen = useViewer((s) => s.screen)
+  const watchId = useViewer((s) => s.watchId)
+  const glbSrc = useViewer((s) => s.glbSrc)
+  const def = screen === 'mouvement' ? watchById(watchId) : undefined
   return (
     <Canvas
       shadows="percentage"
@@ -32,9 +41,13 @@ export function Viewer({ def }: { def: WatchDefinition }) {
       onPointerDown={() => ticker.unlock()}
     >
       <color attach="background" args={['#070708']} />
+      {/* brouillard toujours présent (programmes de rendu stables) ; seule la vitrine le rapproche */}
+      <fog attach="fog" args={['#070708', 1e5, 1e5]} />
       <PerformanceMonitor onDecline={() => setDpr(1.25)} onIncline={() => setDpr(quality === 'ultra' ? 2 : 1.75)} />
       <Studio quality={quality} />
-      <Rig def={def} quality={quality} />
+      {screen === 'vitrine' && <Showcase quality={quality} />}
+      {def && <Rig key={def.id} def={def} quality={quality} />}
+      {screen === 'glb' && glbSrc && <GlbDebugScene src={glbSrc} />}
       <Effects quality={quality} />
     </Canvas>
   )
@@ -56,17 +69,19 @@ function Studio({ quality }: { quality: Quality }) {
         <Lightformer form="rect" intensity={0.45} color="#cfdcff" scale={[220, 220, 1]} position={[0, -150, 0]} />
         <Lightformer form="rect" intensity={0.9} color="#ffe2c0" scale={[80, 30, 1]} position={[50, 50, -140]} />
       </Environment>
+      {/* Lampe principale : son cadre d'ombre est réglé par l'écran actif (setShadowSpan). */}
       <directionalLight
+        name="key"
         castShadow
         intensity={0.9}
         position={[35, 70, 95]}
         shadow-mapSize={quality === 'ultra' ? [4096, 4096] : [2048, 2048]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.06}
-        shadow-camera-left={-17.5}
-        shadow-camera-right={17.5}
-        shadow-camera-top={17.5}
-        shadow-camera-bottom={-17.5}
+        shadow-camera-left={-SHADOW_NEAR}
+        shadow-camera-right={SHADOW_NEAR}
+        shadow-camera-top={SHADOW_NEAR}
+        shadow-camera-bottom={-SHADOW_NEAR}
         shadow-camera-near={60}
         shadow-camera-far={200}
       />
@@ -98,86 +113,60 @@ function Effects({ quality }: { quality: Quality }) {
   )
 }
 
+/** Visualiseur du mouvement. */
 function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
   const { gl, camera, size, scene, clock } = useThree()
   const watch = useRef<THREE.Group>(null)
   const controls = useMemo(() => new WatchControls(gl.domElement), [gl])
-  useEffect(() => () => controls.dispose(), [controls])
+  useEffect(() => {
+    controls.attach()
+    return () => controls.dispose()
+  }, [controls])
 
-  const cm = useMemo(() => {
-    const t = performance.now()
-    const c = compileWatch(def)
-    if (import.meta.env.DEV) console.info(`[calibre] compilation ${(performance.now() - t).toFixed(0)} ms`)
-    return c
-  }, [def])
-  const sim = useMemo(() => new MovementSim(cm), [cm])
-  const model = useMemo(() => buildMovement(cm, quality), [cm, quality])
-  useEffect(() => () => model.dispose(), [model])
+  // même objet 3D que dans la vitrine : la transition ne reconstruit rien
+  const { cm, model } = useMemo(() => getMovement(def, quality), [def, quality])
+  // la simulation passe de la vitrine au visualiseur : la montre ne s'arrête pas de battre
+  const sim = useMemo(() => (handoff.sim?.cm === cm ? handoff.sim : new MovementSim(cm)), [cm])
+  useEffect(() => {
+    if (handoff.sim === sim) handoff.sim = null
+  }, [sim])
+  /** Échelle du mouvement : la même que dans la boîte de la vitrine. */
+  const s = def.exterior?.movementScale ?? 1
   useEffect(() => {
     useViewer.getState().set({ movement: { cm, model } })
     if (import.meta.env.DEV) (window as unknown as { __calibre: unknown }).__calibre = { sim, model, controls, camera, cm, gl, scene }
+    return () => useViewer.getState().set({ movement: null })
   }, [sim, model, controls, camera, cm, gl, scene])
+  useEffect(() => setShadowSpan(scene, SHADOW_NEAR), [scene])
 
   // --- zone libre : partie de l'écran que les panneaux laissent visible (px CSS)
-  const safeFor = useCallback(
-    (st: ReturnType<typeof useViewer.getState>) => {
-      const W = size.width
-      const H = size.height
-      const card = !!st.selected || st.flow || st.tour !== null
-      if (W >= 1024) {
-        const left = card ? 360 : 0
-        return { x: left, y: 80, w: W - left - 330, h: H - 80 - 170 }
-      }
-      const bottomUi = W >= 640 ? 170 : 200
-      const sheet = card ? Math.min(0.38 * H, 330) + 8 : st.panelOpen ? 0.52 * H + 8 : 0
-      const top = 84
-      return { x: 0, y: top, w: W, h: Math.max(160, H - top - bottomUi - sheet) }
-    },
-    [size],
-  )
-  const safeRef = useRef({ x: 0, y: 0, w: size.width, h: size.height })
-  // cadrage : distance pour qu'une zone de `mm` tienne en largeur comme en hauteur dans la zone libre
-  const frame = useCallback(
-    (mm: number) => {
-      const tan = Math.tan(THREE.MathUtils.degToRad(14))
-      const { w, h } = safeRef.current
-      const fullH = size.height
-      // la hauteur de champ couvre tout le canevas : on la rapporte à la zone libre
-      const byH = (mm / (2 * tan)) * (fullH / Math.max(1, h))
-      const byW = (mm / (2 * tan)) * (fullH / Math.max(1, w))
-      return Math.max(byH, byW)
-    },
-    [size],
-  )
-  const [safeTick, setSafeTick] = useState(0)
-  useEffect(() => {
-    const apply = () => {
-      const r = safeFor(useViewer.getState())
-      const prev = safeRef.current
-      if (prev.x === r.x && prev.y === r.y && prev.w === r.w && prev.h === r.h && (camera as THREE.PerspectiveCamera).view) return
-      safeRef.current = r
-      const cam = camera as THREE.PerspectiveCamera
-      // décale l'axe optique au centre de la zone libre
-      cam.setViewOffset(size.width, size.height, size.width / 2 - (r.x + r.w / 2), size.height / 2 - (r.y + r.h / 2), size.width, size.height)
-      setSafeTick((t) => t + 1)
-    }
-    apply()
-    return useViewer.subscribe(apply)
-  }, [safeFor, camera, size])
-  const fitDist = useMemo(() => frame(def.caliber.diameterMm + 7), [def, frame, safeTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const safeKey = useViewer((st) => {
+    const r = safeRect(st, size.width, size.height)
+    return `${r.x},${r.y},${r.w},${r.h}`
+  })
+  const safe = useMemo(() => {
+    const [x, y, w, h] = safeKey.split(',').map(Number)
+    return { x, y, w, h }
+  }, [safeKey])
+  useLayoutEffect(() => applyViewOffset(camera as THREE.PerspectiveCamera, safe, size.width, size.height), [camera, safe, size])
+  // cadrage : distance pour qu'une zone de `mm` (monde) tienne dans la zone libre
+  const frame = useCallback((mm: number) => frameDistance(mm, safe, size.height), [safe, size])
+  const fitDist = frame(def.caliber.diameterMm + 7)
+  const fitRef = useRef(fitDist)
+  fitRef.current = fitDist
 
-  // orientation initiale
+  // orientation initiale : celle de la fin de l'ouverture dans la vitrine
   useEffect(() => {
     controls.quat.copy(presetQuat('bridges'))
-    controls.dist = controls.distTarget = fitDist
-  }, [controls]) // eslint-disable-line react-hooks/exhaustive-deps
+    controls.dist = controls.distTarget = fitRef.current
+  }, [controls])
 
   // --- préréglages de vue, sélection, vue éclatée → orientation et distance
-  const side = useViewer((s) => s.side)
-  const focus = useViewer((s) => s.focus)
-  const viewCount = useViewer((s) => s.viewCount)
-  const selected = useViewer((s) => s.selected)
-  const explode = useViewer((s) => s.explode)
+  const side = useViewer((st) => st.side)
+  const focus = useViewer((st) => st.focus)
+  const viewCount = useViewer((st) => st.viewCount)
+  const selected = useViewer((st) => st.selected)
+  const explode = useViewer((st) => st.explode)
   const exploded = explode > 0.001
   useEffect(() => {
     if (exploded) controls.animateTo(presetQuat(side, 1.0, 0.45))
@@ -187,14 +176,14 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
   useEffect(() => {
     const b = selected ? model.partBounds(selected) : null
     controls.distTarget = b
-      ? THREE.MathUtils.clamp(frame(Math.max(5, b.radius * 2.8)), 14, fitDist)
+      ? THREE.MathUtils.clamp(frame(Math.max(5, b.radius * 2.8) * s), 14, fitDist)
       : focus === 'escapement'
-        ? frame(7)
+        ? frame(7 * s)
         : focus === 'balance'
-          ? frame(12)
-          : fitDist + model.explodeHeight(explode) * 1.15
+          ? frame(12 * s)
+          : fitDist + model.explodeHeight(explode) * 1.15 * s
     controls.userPanned = false
-  }, [selected, focus, viewCount, explode, model, frame, fitDist, controls, safeTick])
+  }, [selected, focus, viewCount, explode, model, frame, fitDist, controls, s])
 
   // --- vue éclatée : la valeur affichée rejoint la consigne en douceur (useFrame)
   const shownExplode = useRef(0)
@@ -238,10 +227,11 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
       return true
     }
     controls.onTap = (x, y) => {
+      const st = useViewer.getState()
+      if (st.closing) return
       const r = gl.domElement.getBoundingClientRect()
       ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1)
       raycaster.setFromCamera(ndc, camera)
-      const st = useViewer.getState()
       // on traverse le verre : une pièce pleine touchée passe avant une pièce fantôme
       const hits = raycaster.intersectObject(model.root, true).filter((h) => h.object.userData.partId && visible(h.object))
       const isGhost = (o: THREE.Object3D) => {
@@ -262,8 +252,8 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
   }, [controls, gl, camera, model])
 
   const stateRef = useRef<MovementState | null>(null)
-  const last = useRef({ step: useViewer.getState().stepCount, resync: useViewer.getState().resyncCount, hud: 0, settingHold: 0 })
-  const tmp = useMemo(() => ({ v: new THREE.Vector3(), m: new THREE.Matrix4(), down: new THREE.Vector3() }), [])
+  const last = useRef({ step: useViewer.getState().stepCount, resync: useViewer.getState().resyncCount, hud: 0, settingHold: 0, closing: 0 })
+  const tmp = useMemo(() => ({ v: new THREE.Vector3(), m: new THREE.Matrix4(), down: new THREE.Vector3(), home: presetQuat('bridges') }), [])
   const moveGroup = useRef<THREE.Group>(null)
 
   useFrame((_, rawDt) => {
@@ -273,6 +263,31 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
     const w = watch.current
     const mg = moveGroup.current
     if (!w || !mg) return
+
+    // fermeture : la montre revient à sa pose de départ, puis la vitrine la reprend
+    if (st.closing) {
+      last.current.closing += dt
+      const settled =
+        controls.quat.angleTo(tmp.home) < 0.01 &&
+        Math.abs(controls.dist - fitRef.current) < 0.2 &&
+        shownExplode.current < 1e-3 &&
+        controls.pan.lengthSq() < 1e-3
+      if (settled || last.current.closing > 1.4) {
+        controls.quat.copy(tmp.home)
+        controls.dist = controls.distTarget = fitRef.current
+        controls.pan.set(0, 0)
+        controls.panTarget.set(0, 0)
+        if (shownExplode.current !== 0) {
+          shownExplode.current = 0
+          model.setExplode(0)
+        }
+        if (last.current.closing < 1e3) {
+          last.current.closing = 1e3 // une seule fois
+          handoff.sim = sim
+          st.set({ screen: 'vitrine' })
+        }
+      }
+    } else last.current.closing = 0
     w.quaternion.copy(controls.quat)
 
     // gravité dans le repère du mouvement : la montre est « en main »
@@ -310,9 +325,9 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
       shownExplode.current = ex
       model.setExplode(ex)
     }
-    const s = sim.evaluate(stateRef.current ?? undefined)
-    stateRef.current = s
-    model.update(s, clock.elapsedTime)
+    const state = sim.evaluate(stateRef.current ?? undefined)
+    stateRef.current = state
+    model.update(state, clock.elapsedTime)
 
     // son
     if (st.sound && played > 0) {
@@ -346,14 +361,14 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
       last.current.hud = now
       st.set({
         hud: {
-          reserveH: s.reserveH,
+          reserveH: state.reserveH,
           reserveMaxH: sim.maxReserveH,
-          amplitudeDeg: (s.amplitude * 180) / Math.PI,
-          phase: s.hacked ? 'stop-seconde' : s.running ? s.esc.phase : 'arrêt',
-          running: s.running || s.hacked,
-          displayedTime: sim.displayedTime(s),
+          amplitudeDeg: (state.amplitude * 180) / Math.PI,
+          phase: state.hacked ? 'stop-seconde' : state.running ? state.esc.phase : 'arrêt',
+          running: state.running || state.hacked,
+          displayedTime: sim.displayedTime(state),
           simTime: sim.t,
-          beats: Math.max(0, s.esc.beat),
+          beats: Math.max(0, state.esc.beat),
         },
       })
     }
@@ -361,7 +376,8 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
 
   return (
     <group ref={watch}>
-      <group ref={moveGroup} position={[0, 0, MID_LEVEL]} scale={[1, 1, -1]}>
+      {/* même pose que l'emplacement du mouvement dans la boîte de la vitrine */}
+      <group ref={moveGroup} position={[0, 0, s * MID_LEVEL]} scale={[s, s, -s]}>
         <primitive object={model.root} />
       </group>
     </group>

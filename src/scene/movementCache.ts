@@ -1,4 +1,5 @@
 import { compileWatch, type CompiledMovement } from '../engine/compile'
+import type { MovementSim } from '../engine/movement'
 import type { WatchDefinition } from '../engine/types'
 import { buildMovement, type MovementModel } from '../three/buildMovement'
 import type { Quality } from '../three/materials'
@@ -32,3 +33,9 @@ export function getMovement(def: WatchDefinition, quality: Quality) {
   }
   return hit
 }
+
+/**
+ * Simulation transmise d'un écran à l'autre : la montre qu'on ouvre continue de
+ * battre dans le visualiseur (et inversement quand on la referme).
+ */
+export const handoff: { sim: MovementSim | null } = { sim: null }

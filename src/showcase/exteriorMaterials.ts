@@ -1,6 +1,6 @@
 /**
  * Matériaux de l'habillage : métaux polis et satinés, céramique, saphir,
- * luminescent, cuirs, velours du coussin de présentation.
+ * luminescent, cuirs, suède du plateau de présentation.
  */
 import * as THREE from 'three'
 import type { ExteriorDef } from '../engine/types'
@@ -158,7 +158,8 @@ export const X = {
       const base = { color: new THREE.Color(d.color) }
       switch (d.finish) {
         case 'lacquer':
-          return new THREE.MeshPhysicalMaterial({ ...base, metalness: 0, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.02 })
+          // laque : couleur profonde sous une seule couche brillante (le vernis)
+          return new THREE.MeshPhysicalMaterial({ ...base, metalness: 0, roughness: 0.55, specularIntensity: 0.25, clearcoat: 1, clearcoatRoughness: 0.03 })
         case 'matte':
           return new THREE.MeshPhysicalMaterial({ ...base, metalness: 0, roughness: 0.78 })
         case 'opaline':
@@ -171,24 +172,35 @@ export const X = {
           return new THREE.MeshPhysicalMaterial({ ...base, metalness: 0.5, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.08 })
       }
     }),
-  ink: (color: string) => cached(`ink-${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.55, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide })),
+  // encre posée sur une surface : décalage de profondeur pour ne jamais « se battre » avec elle
+  ink: (color: string) =>
+    cached(`ink-${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.55, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
   leather: (color: string, kind: 'leather' | 'alligator') =>
     cached(`lea-${color}-${kind}`, () => {
       const map = kind === 'alligator' ? (croco ??= leatherNormal(512, 9, 0.9, true)) : (leather ??= leatherNormal(512, 42, 0.3))
       const n = map.clone()
       n.repeat.set(kind === 'alligator' ? 0.06 : 0.12, kind === 'alligator' ? 0.12 : 0.12)
-      return new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: kind === 'alligator' ? 0.32 : 0.6, normalMap: n, normalScale: new THREE.Vector2(1, 1), clearcoat: kind === 'alligator' ? 0.5 : 0.1, sheen: 0.3, sheenColor: new THREE.Color(color).multiplyScalar(2) })
+      return new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: kind === 'alligator' ? 0.42 : 0.6, normalMap: n, normalScale: new THREE.Vector2(0.6, 0.6), clearcoat: kind === 'alligator' ? 0.15 : 0.08, clearcoatRoughness: 0.25, sheen: 0.3, sheenColor: new THREE.Color(color).multiplyScalar(2) })
     }),
   thread: (color: string) => cached(`thr-${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.8 })),
-  velvet: () =>
-    cached('velvet', () => new THREE.MeshPhysicalMaterial({ color: '#15161a', metalness: 0, roughness: 1, sheen: 1, sheenColor: new THREE.Color('#4a505e'), sheenRoughness: 0.75 })),
-  floor: () => cached('floor', () => new THREE.MeshPhysicalMaterial({ color: '#0b0b0d', metalness: 0, roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.15 })),
-}
-
-/** Matériaux fondus pendant la transition (chaque montre a ses propres clones). */
-export function fadeable<T extends THREE.Material>(m: T): T {
-  const c = m.clone() as T
-  c.transparent = true
-  c.userData.baseOpacity = m.opacity
-  return c
+  /** Plateau de vitrine en suède : mat, reflets de velours rasants, flaque de lumière au centre. */
+  floor: () =>
+    cached('floor', () => {
+      const px = 512
+      const cv = document.createElement('canvas')
+      cv.width = cv.height = px
+      const g = cv.getContext('2d')!
+      // UV du disque de 900 mm : la flaque (≈ 260 mm) occupe le centre
+      const grad = g.createRadialGradient(px / 2, px / 2, 0, px / 2, px / 2, px * 0.2)
+      grad.addColorStop(0, '#3b3834')
+      grad.addColorStop(0.5, '#232221')
+      grad.addColorStop(1, '#0f0f11')
+      g.fillStyle = '#0f0f11'
+      g.fillRect(0, 0, px, px)
+      g.fillStyle = grad
+      g.fillRect(0, 0, px, px)
+      const map = new THREE.CanvasTexture(cv)
+      map.colorSpace = THREE.SRGBColorSpace
+      return new THREE.MeshPhysicalMaterial({ map, metalness: 0, roughness: 0.9, sheen: 0.6, sheenColor: new THREE.Color('#6d655c'), sheenRoughness: 0.6 })
+    }),
 }

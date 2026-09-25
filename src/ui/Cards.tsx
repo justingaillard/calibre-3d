@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { useViewer } from '../store'
 import { partSheet } from '../engine/flow'
 import { SUB_COLOR, SUB_NAME } from '../engine/subassemblies'
-import { TOUR, TOUR_BASE } from './tour'
+import { TOUR_BASE } from './tour'
+import { useTour } from './useTour'
 
 /** Emplacement commun des cartes : à gauche sur grand écran, tiroir bas sur mobile. */
 const cardClass =
@@ -174,7 +175,8 @@ export function FlowLegend() {
 export function TourCard() {
   const tour = useViewer((s) => s.tour)
   const set = useViewer((s) => s.set)
-  if (tour === null) return null
+  const TOUR = useTour()
+  if (tour === null || !TOUR[tour]) return null
   const step = TOUR[tour]
   const go = (i: number) => set({ ...TOUR_BASE, ...TOUR[i].patch, tour: i, viewCount: useViewer.getState().viewCount + 1 })
   return (

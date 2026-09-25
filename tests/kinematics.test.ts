@@ -4,6 +4,7 @@ import { MovementSim } from '../src/engine/movement'
 import { toString } from '../src/engine/rational'
 import { deg, dist, toDeg } from '../src/engine/geom2d'
 import { watches } from '../src/watches'
+import { enLettres } from '../src/engine/fr'
 
 /**
  * Ces tests tournent automatiquement sur CHAQUE fichier de montre.
@@ -215,5 +216,23 @@ describe('géométrie 3D de l’échappement', () => {
     const f = palletFork(cm.escapement.geometry, cm.def.regulator.level.escape)
     expect(f.stones.getAttribute('position').count).toBeGreaterThan(20)
     expect(f.body.getAttribute('position').count).toBeGreaterThan(100)
+  })
+})
+
+describe('nombres en lettres (gravures)', () => {
+  test('suit l’orthographe traditionnelle', () => {
+    expect([17, 21, 25, 31, 70, 71, 72, 80, 81, 91, 99].map(enLettres)).toEqual([
+      'dix-sept',
+      'vingt et un',
+      'vingt-cinq',
+      'trente et un',
+      'soixante-dix',
+      'soixante et onze',
+      'soixante-douze',
+      'quatre-vingts',
+      'quatre-vingt-un',
+      'quatre-vingt-onze',
+      'quatre-vingt-dix-neuf',
+    ])
   })
 })

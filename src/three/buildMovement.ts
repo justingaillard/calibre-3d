@@ -6,8 +6,10 @@
 import * as THREE from 'three'
 import type { CompiledMovement } from '../engine/compile'
 import type { MovementState } from '../engine/movement'
-import type { PartInfo, Subassembly } from '../engine/types'
-import { type Quality, CIRCULAR_UV_RADIUS, getMaterials } from './materials'
+import type { PartInfo, Subassembly, WatchDefinition } from '../engine/types'
+import { type MaterialSet, type Quality, CIRCULAR_UV_RADIUS, getMaterials } from './materials'
+import { dialPrint } from './dialPrint'
+import { enLettres } from '../engine/fr'
 import { escapeBlank, pinionOutline, ratchetOutline, wheelBlank, wheelOutline } from './geometry/gears'
 import { buildBridges } from './geometry/bridges'
 import * as P from './geometry/parts'
@@ -196,7 +198,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
           mesh(rg.rim, [M.rhodiumPolished, M.rhodiumPolished], g)
           const eng = engravingTexture(
             [
-              { text: 'VINGT-CINQ RUBIS', radius: 8.4, size: 0.95, startDeg: 0 },
+              { text: `${enLettres(def.caliber.jewels).toUpperCase()} RUBIS`, radius: 8.4, size: 0.95, startDeg: 0 },
               { text: 'AUTOMATIQUE', radius: 6.6, size: 0.7, startDeg: 0 },
             ],
             d.radius,
@@ -390,11 +392,14 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   root.add(dialGroup)
   mesh(
     extrude(toShapes([circle(0, 0, dialDef.radius, 256)], [circle(0, 0, 0.75, 32)]), dialDef.level, dialDef.level + 0.3, { bevel: 0.05, uv: 'circular', uvRadius: dialDef.radius }),
-    [M.dialSunburst, M.rhodiumPolished],
+    [dialMaterial(M, dialDef.color), M.rhodiumPolished],
     dialGroup,
   )
+  // même cadran que la montre de la vitrine : chiffres, minuterie et inscriptions
+  const face = def.exterior?.dial
+  const applied = !face || face.indices === 'baton' || face.indices === 'diver'
   const indexGeos: THREE.BufferGeometry[] = []
-  for (let h = 0; h < 12; h++) {
+  for (let h = 0; h < 12 && applied; h++) {
     const a = Math.PI / 2 - (h * TAU) / 12
     const bars = h === 0 ? [-0.42, 0.42] : [0]
     for (const off of bars) {
@@ -411,10 +416,14 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
       indexGeos.push(extrude(toShapes([rot]), dialDef.level - 0.3, dialDef.level + 0.02, { bevel: 0.1 }))
     }
   }
-  mesh(merge(indexGeos), M.handPolished, dialGroup)
+  if (indexGeos.length) mesh(merge(indexGeos), M.handPolished, dialGroup)
   const print = new THREE.Mesh(new THREE.PlaneGeometry(2 * dialDef.radius, 2 * dialDef.radius), M.ink.clone())
   const printMat = print.material as THREE.MeshPhysicalMaterial
-  printMat.alphaMap = dialPrint(dialDef.radius)
+  const c = def.caliber
+  printMat.alphaMap = face
+    ? dialPrint({ ...face, subdials: undefined, powerReserve: undefined, date: undefined }, dialDef.radius, true, 0, 0, quality === 'medium' ? 1024 : 2048)
+    : plainDialPrint(dialDef.radius, [c.winding === 'automatic' ? 'AUTOMATIQUE' : c.winding === 'manual' ? 'REMONTAGE MANUEL' : 'QUARTZ', `${c.jewels} RUBIS`])
+  printMat.color.set(DARK_DIALS.has(dialDef.color) ? '#e9ecef' : '#15171a')
   printMat.side = THREE.DoubleSide
   print.position.z = dialDef.level - 0.004
   print.receiveShadow = true
@@ -423,10 +432,13 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   disposables.push(print.geometry)
   register('cadran', null, null, dialGroup)
 
+  // aiguilles de la couleur de celles de la montre (acier bleui, or ou acier poli)
+  const handColor = def.exterior?.hands.color
+  const handMat = handColor === 'blued' ? M.bluedSteel : handColor === 'gold' ? M.gold : M.handPolished
   const hands = {
-    hours: mesh(P.dauphineHand(def.hands.hours.length, def.hands.hours.level, 0.62), M.handPolished),
-    minutes: mesh(P.dauphineHand(def.hands.minutes.length, def.hands.minutes.level, 0.46), M.handPolished),
-    seconds: def.hands.seconds ? mesh(P.needleHand(def.hands.seconds.length, def.hands.seconds.level), M.handPolished) : null,
+    hours: mesh(P.dauphineHand(def.hands.hours.length, def.hands.hours.level, 0.62), handMat),
+    minutes: mesh(P.dauphineHand(def.hands.minutes.length, def.hands.minutes.level, 0.46), handMat),
+    seconds: def.hands.seconds ? mesh(P.needleHand(def.hands.seconds.length, def.hands.seconds.level), handMat) : null,
   }
   register('aiguilles', null, null, ...([hands.hours, hands.minutes, hands.seconds].filter(Boolean) as THREE.Object3D[]))
 
@@ -566,8 +578,28 @@ function nonIndexedUV(g: THREE.BufferGeometry) {
   return n
 }
 
-/** Impression du cadran : minuterie chemin de fer + inscriptions. */
-function dialPrint(radius: number) {
+const DARK_DIALS = new Set<WatchDefinition['dial']['color']>(['black-lacquer', 'blue-sunburst'])
+const dialMats = new Map<string, THREE.MeshPhysicalMaterial>()
+
+/** Cadran du mouvement : soleillé argenté (jeu de matériaux), laqué, émaillé ou soleillé bleu. */
+function dialMaterial(M: MaterialSet, color: WatchDefinition['dial']['color']) {
+  if (color === 'silver-sunburst') return M.dialSunburst
+  const key = `${color}:${M.dialSunburst.uuid}`
+  let m = dialMats.get(key)
+  if (!m) {
+    if (color === 'blue-sunburst') {
+      m = M.dialSunburst.clone()
+      m.color.set('#1d3a78')
+    } else if (color === 'black-lacquer') m = new THREE.MeshPhysicalMaterial({ color: '#08090b', metalness: 0, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.02 })
+    else m = new THREE.MeshPhysicalMaterial({ color: '#f1ede4', metalness: 0, roughness: 0.34, clearcoat: 0.9, clearcoatRoughness: 0.05 })
+    m.dithering = true
+    dialMats.set(key, m)
+  }
+  return m
+}
+
+/** Impression d'un cadran sans habillage décrit : minuterie chemin de fer + inscriptions. */
+function plainDialPrint(radius: number, lines: string[]) {
   const px = 2048
   const c = document.createElement('canvas')
   c.width = c.height = px
@@ -592,9 +624,9 @@ function dialPrint(radius: number) {
     g.stroke()
     g.textAlign = 'center'
     g.font = `500 ${0.62 * k}px "Cormorant Garamond", Georgia, serif`
-    g.fillText('AUTOMATIQUE', 0, 5.2 * k)
+    g.fillText(lines[0] ?? '', 0, 5.2 * k)
     g.font = `400 ${0.42 * k}px "Inter", Helvetica, sans-serif`
-    g.fillText('25 RUBIS', 0, 6.1 * k)
+    g.fillText(lines[1] ?? '', 0, 6.1 * k)
   }
   draw()
   const t = new THREE.CanvasTexture(c)
