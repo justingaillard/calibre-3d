@@ -9,8 +9,8 @@ import { defineWatch } from '../engine/types'
 export default defineWatch({
   id: 'generic-2824',
   model: {
-    name: 'Mouvement de référence',
-    family: 'generic',
+    name: 'Montre de référence',
+    family: 'sport',
     description:
       "Le moteur de milliers de montres suisses depuis 1971. On l'étudie en premier : tout ce qu'on apprend ici se retrouve dans les calibres de manufacture.",
   },
@@ -23,6 +23,14 @@ export default defineWatch({
     diameterMm: 25.6,
     heightMm: 4.6,
     year: 1971,
+    regulation: 'ancre-suisse',
+  },
+  exterior: {
+    case: { shape: 'round', width: 40, thickness: 11.5, metal: 'steel', lugWidth: 20 },
+    bezel: { kind: 'plain' },
+    dial: { color: '#dfe2e7', finish: 'sunburst', indices: 'baton', text: ['AUTOMATIQUE', '25 RUBIS'] },
+    hands: { style: 'dauphine', color: 'steel', seconds: 'center' },
+    strap: { kind: 'leather', color: '#1c1512' },
   },
   regulator: {
     type: 'swiss-lever',
@@ -37,7 +45,7 @@ export default defineWatch({
     hairspringTurns: 13,
     level: { escape: [0.9, 1.02], balance: [2.0, 2.24], roller: [0.84, 1.06] },
   },
-  plate: { level: [-0.9, 0] },
+  plate: { level: [-0.9, 0], radius: 12.8 },
   arbors: [
     {
       id: 'barrel',

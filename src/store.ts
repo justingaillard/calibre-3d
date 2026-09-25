@@ -5,6 +5,12 @@ import type { CompiledMovement } from './engine/compile'
 import type { MovementModel } from './three/buildMovement'
 
 export type Side = 'bridges' | 'dial'
+export type Screen = 'vitrine' | 'mouvement' | 'glb'
+export interface Filters {
+  winding: 'all' | 'manual' | 'automatic' | 'quartz'
+  family: 'all' | 'diver' | 'dress' | 'chrono' | 'sport' | 'square'
+  complication: 'all' | 'date' | 'chronographe' | 'reserve-de-marche'
+}
 export type Focus = 'full' | 'escapement' | 'balance'
 
 export interface Hud {
@@ -19,6 +25,17 @@ export interface Hud {
 }
 
 interface ViewerState {
+  // --- navigation
+  screen: Screen
+  watchId: string
+  /** Index (dans la liste filtrée) de la montre au centre de la vitrine. */
+  focusIndex: number
+  hovered: string | null
+  filters: Filters
+  /** Ouverture en cours : de la vitrine vers le mouvement. */
+  opening: string | null
+  credits: boolean
+  glbSrc: string | null
   playing: boolean
   speed: number
   sound: boolean
@@ -52,6 +69,14 @@ interface ViewerState {
 }
 
 export const useViewer = create<ViewerState>((set) => ({
+  screen: 'vitrine',
+  watchId: 'generic-2824',
+  focusIndex: 0,
+  hovered: null,
+  filters: { winding: 'all', family: 'all', complication: 'all' },
+  opening: null,
+  credits: false,
+  glbSrc: null,
   playing: true,
   speed: 1,
   sound: true,

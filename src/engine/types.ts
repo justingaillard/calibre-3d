@@ -110,25 +110,95 @@ export interface BridgeDef {
   finish?: 'cotes' | 'perlage' | 'plain'
 }
 
+export type Family = 'diver' | 'dress-rect' | 'dress-round' | 'chrono-sport' | 'sport' | 'square' | 'generic'
+export type Complication = 'date' | 'chronographe' | 'reserve-de-marche' | 'petite-seconde' | 'gmt'
+export type Regulation = 'ancre-suisse' | 'co-axial' | 'spring-drive' | 'quartz'
+
+export interface WatchModel {
+  /** Nom du modèle de référence (texte seulement : aucun logo ni design reproduit). */
+  name: string
+  brand?: string
+  family: Family
+  /** Année d'introduction du modèle. */
+  year?: number
+  description: string
+  complications?: Complication[]
+}
+
+export interface CaliberInfo {
+  name: string
+  winding: 'manual' | 'automatic' | 'quartz'
+  regulation?: Regulation
+  /** Alternances par heure (0 pour un régulateur non mécanique). */
+  vph: number
+  powerReserveH: number
+  jewels: number
+  diameterMm: number
+  heightMm: number
+  /** Année d'introduction du calibre. */
+  year?: number
+}
+
+/** Modèle 3D importé (GLB/GLTF) qui remplace la montre stylisée dans la vitrine. */
+export interface GlbDef {
+  /** Chemin sous public/, ex. '/models/ma-montre.glb'. */
+  src: string
+  /** Noms des objets du GLB à faire tourner (voir l'outil ?debug=glb). */
+  hands?: { hour?: string; minute?: string; second?: string }
+  /** Correction d'orientation (degrés) si le cadran ne regarde pas vers +Z. */
+  rotationDeg?: [number, number, number]
+  /** Centre des aiguilles dans le repère normalisé (mm) ; par défaut, centre de la boîte. */
+  pivot?: [number, number, number]
+  /** Taille visée de la plus grande dimension de la tête de montre (mm). */
+  size?: number
+  credits: { author: string; source: string; license: string }
+}
+
+export interface ExteriorDef {
+  case: {
+    shape: 'round' | 'rect' | 'square'
+    /** Diamètre (rond) ou largeur (rectangle/carré), mm. */
+    width: number
+    /** Hauteur de la boîte hors cornes (rectangle/carré), mm. */
+    height?: number
+    thickness: number
+    metal: 'steel' | 'yellow-gold' | 'rose-gold' | 'titanium'
+    lugWidth: number
+    crownGuards?: boolean
+    pushers?: boolean
+  }
+  bezel: { kind: 'plain' | 'diver' | 'tachymeter' | 'none'; color?: string }
+  dial: {
+    color: string
+    finish: 'sunburst' | 'matte' | 'lacquer' | 'opaline' | 'textured'
+    indices: 'diver' | 'baton' | 'roman' | 'arabic'
+    lume?: boolean
+    date?: { at: 3 | 6; magnifier?: boolean }
+    subdials?: { at: 3 | 6 | 9; color?: string }[]
+    powerReserve?: boolean
+    railway?: boolean
+    /** Inscriptions génériques (jamais de marque). */
+    text?: string[]
+  }
+  hands: {
+    style: 'sword' | 'dauphine' | 'baton' | 'leaf'
+    color: 'steel' | 'blued' | 'gold'
+    lume?: boolean
+    seconds: 'center' | 'none'
+    secondsColor?: string
+  }
+  strap: { kind: 'bracelet' | 'leather' | 'alligator'; color?: string }
+  crown?: 'fluted' | 'onion'
+  /** Échelle du mouvement dans la boîte (reconstitution plus grande ou plus petite que le réel). */
+  movementScale?: number
+  glb?: GlbDef
+}
+
 export interface WatchDefinition {
   id: string
-  model: {
-    name: string
-    brand?: string
-    family: 'diver' | 'dress-rect' | 'dress-round' | 'chrono-sport' | 'sport' | 'generic'
-    year?: number
-    description: string
-  }
-  caliber: {
-    name: string
-    winding: 'manual' | 'automatic' | 'quartz'
-    vph: number
-    powerReserveH: number
-    jewels: number
-    diameterMm: number
-    heightMm: number
-    year?: number
-  }
+  model: WatchModel
+  caliber: CaliberInfo
+  exterior?: ExteriorDef
   regulator: SwissLeverSpec & {
     escapeArbor: string
     balanceAt: [number, number]
@@ -136,7 +206,8 @@ export interface WatchDefinition {
     level: { escape: [number, number]; balance: [number, number]; roller: [number, number] }
     hairspringTurns: number
   }
-  plate: { level: [number, number] }
+  /** `radius` : rayon géométrique de la platine (par défaut diamètre du calibre / 2). */
+  plate: { level: [number, number]; radius?: number }
   arbors: ArborDef[]
   links: LinkDef[]
   hands: { hours: HandDef; minutes: HandDef; seconds?: HandDef }
@@ -150,5 +221,19 @@ export interface WatchDefinition {
   /** Liste des approximations globales (fiche calibre). */
   approximations: string[]
 }
+
+/** Montre présente dans la vitrine dont le mouvement arrive dans une phase ultérieure. */
+export interface ComingWatch {
+  id: string
+  status: 'coming'
+  model: WatchModel
+  caliber: CaliberInfo
+  exterior: ExteriorDef
+  approximations?: string[]
+}
+
+export type CatalogEntry = WatchDefinition | ComingWatch
+export const hasMovement = (e: CatalogEntry): e is WatchDefinition => !('status' in e)
+export const defineComing = (w: Omit<ComingWatch, 'status'>): ComingWatch => ({ ...w, status: 'coming' })
 
 export const defineWatch = (w: WatchDefinition) => w

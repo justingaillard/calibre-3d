@@ -74,7 +74,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     for (const o of objs) o.traverse((c) => (c.userData.partId = id))
   }
 
-  const R = def.caliber.diameterMm / 2
+  const R = def.plate.radius ?? def.caliber.diameterMm / 2
   const bridges = buildBridges(cm)
   const t2 = performance.now()
   const holderTop = new Map<string, number>()

@@ -44,7 +44,7 @@ function mst(points: Pt[]): [Pt, Pt][] {
 }
 
 export function buildBridges(cm: CompiledMovement): BridgeShape[] {
-  const R = cm.def.caliber.diameterMm / 2
+  const R = cm.def.plate.radius ?? cm.def.caliber.diameterMm / 2
   const out: BridgeShape[] = []
   for (const def of cm.def.bridges) {
     const pivots = def.holds.map((id) => ({ id, at: resolvePoint(cm, id) }))
