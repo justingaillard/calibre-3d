@@ -290,6 +290,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['A. Lange & Söhne Grand Lange 1 Phases de Lune', 'Jaeger-LeCoultre Master Ultra Thin Moon', 'Patek Philippe 5396'],
       liaison: 'Un doigt sur la roue 24 h (comme la date) ; l’astronomique ajoute un rouage de réduction.',
     },
+    mechanism: () => import('./mechanisms/moon'),
   },
   {
     id: 'calendriers-alternatifs',
