@@ -20,6 +20,10 @@ export function ShowcaseUI() {
         <div className="mt-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-mute">
           <span>La vitrine</span>
           <span aria-hidden>·</span>
+          <a href="#/atelier" className={`${busy ? '' : 'pointer-events-auto'} transition hover:text-gold-soft`}>
+            L’atelier
+          </a>
+          <span aria-hidden>·</span>
           <a href="#/credits" className={`${busy ? '' : 'pointer-events-auto'} transition hover:text-gold-soft`}>
             Crédits
           </a>

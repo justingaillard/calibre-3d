@@ -3,9 +3,10 @@ import type { Quality } from './three/materials'
 import type { Subassembly } from './engine/types'
 import type { CompiledMovement } from './engine/compile'
 import type { MovementModel } from './three/buildMovement'
+import type { Mechanism } from './complications/types'
 
 export type Side = 'bridges' | 'dial'
-export type Screen = 'vitrine' | 'mouvement' | 'glb'
+export type Screen = 'vitrine' | 'mouvement' | 'glb' | 'atelier'
 export interface Filters {
   winding: 'all' | 'manual' | 'automatic' | 'quartz'
   family: 'all' | 'diver' | 'dress' | 'chrono' | 'sport' | 'square'
@@ -65,6 +66,22 @@ interface ViewerState {
   setting: -1 | 0 | 1
   /** Mouvement affiché (objets non sérialisables, lus par l'interface). */
   movement: { cm: CompiledMovement; model: MovementModel } | null
+  // --- atelier des complications
+  /** Complication ouverte (null : catalogue). */
+  complicationId: string | null
+  /** Vitesse de l'atelier (× temps réel) : jusqu'à un mois par seconde pour les calendriers. */
+  atelierSpeed: number
+  atelierPlaying: boolean
+  /** Mécanisme chargé (objet non sérialisable, lu par l'interface). */
+  atelierMech: Mechanism | null
+  /** Heure affichée par l'atelier (s depuis l'époque), rafraîchie à 10 Hz pour l'interface. */
+  atelierClock: number
+  /** Demande de saut dans le temps (s depuis l'époque), consommée par la scène. */
+  atelierSeek: number | null
+  /** Pièce survolée dans la fiche (surbrillance dans la scène). */
+  atelierHover: string | null
+  /** Onglet du panneau de l'atelier. */
+  atelierTab: 'mecanisme' | 'fiche'
   set: (p: Partial<Omit<ViewerState, 'set'>>) => void
   toggle: (k: keyof ViewerState['show']) => void
   toggleHidden: (s: Subassembly) => void
@@ -105,6 +122,14 @@ export const useViewer = create<ViewerState>((set) => ({
   crownPulled: false,
   setting: 0,
   movement: null,
+  complicationId: null,
+  atelierSpeed: 1,
+  atelierPlaying: true,
+  atelierMech: null,
+  atelierClock: Date.now() / 1000,
+  atelierSeek: null,
+  atelierHover: null,
+  atelierTab: 'mecanisme',
   set: (p) => set(p),
   toggle: (k) => set((s) => ({ show: { ...s.show, [k]: !s.show[k] } })),
   toggleHidden: (k) => set((s) => ({ hidden: { ...s.hidden, [k]: !s.hidden[k] } })),

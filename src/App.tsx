@@ -8,6 +8,7 @@ import { ToolDock } from './ui/ToolDock'
 import { FlowLegend, PartCard, TourCard } from './ui/Cards'
 import { ShowcaseUI } from './ui/ShowcaseUI'
 import { Credits } from './ui/Credits'
+import { AtelierUI } from './ui/Atelier'
 import { GlbDebugPanel } from './showcase/GlbDebug'
 import { filterCatalog } from './showcase/filter'
 import { useViewer } from './store'
@@ -76,6 +77,7 @@ export function App() {
       )}
       {def && <MovementUI key={def.id} def={def} />}
       {screen === 'glb' && <GlbDebugPanel src={glbSrc ?? ''} />}
+      {screen === 'atelier' && <AtelierUI />}
     </div>
   )
 }

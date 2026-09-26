@@ -108,7 +108,8 @@ function movementLooks(model: MovementModel, dialOn: boolean) {
  * Ambiance lumineuse selon la progression de la transition (0 = vitrine, 1 = visualiseur) ;
  * le visualiseur retrouve exactement ses réglages au moment où il prend le relais.
  */
-function ambiance(scene: THREE.Scene, p: number, fogAt?: number) {
+/** Ambiance lumineuse de la scène : p = 0 vitrine, p = 1 visualiseur (et atelier). */
+export function ambiance(scene: THREE.Scene, p: number, fogAt?: number) {
   const k = seg(p, 0.3, 0.95)
   scene.environmentIntensity = THREE.MathUtils.lerp(0.72, 0.55, k)
   // la tente lumineuse passe derrière les montres : cadrans sombres et profonds, liseré

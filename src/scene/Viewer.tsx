@@ -12,6 +12,7 @@ import { ticker } from '../audio/ticker'
 import { watchById } from '../watches'
 import { Showcase } from '../showcase/Showcase'
 import { GlbDebugScene } from '../showcase/GlbDebug'
+import { Workshop } from '../complications/Workshop'
 import { WatchControls, presetQuat } from './watchControls'
 import { lookOf } from './looks'
 import { ghostMaterial } from '../three/appearance'
@@ -31,6 +32,7 @@ export function Stage() {
   const screen = useViewer((s) => s.screen)
   const watchId = useViewer((s) => s.watchId)
   const glbSrc = useViewer((s) => s.glbSrc)
+  const complicationId = useViewer((s) => s.complicationId)
   const def = screen === 'mouvement' ? watchById(watchId) : undefined
   return (
     <Canvas
@@ -49,6 +51,7 @@ export function Stage() {
       {screen === 'vitrine' && <Showcase quality={quality} />}
       {def && <Rig key={def.id} def={def} quality={quality} />}
       {screen === 'glb' && glbSrc && <GlbDebugScene src={glbSrc} />}
+      {screen === 'atelier' && complicationId && <Workshop key={complicationId} id={complicationId} quality={quality} />}
       <Effects quality={quality} />
     </Canvas>
   )
