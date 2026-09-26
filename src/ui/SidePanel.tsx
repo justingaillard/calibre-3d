@@ -240,7 +240,9 @@ function Specs({ def }: { def: WatchDefinition }) {
     ['Remontage', WINDING_FR[c.winding]],
     ['Réserve de marche', `${c.powerReserveH} h`],
     ['Rubis', `${c.jewels}`],
-    ['Diamètre · hauteur', `${c.diameterMm.toLocaleString('fr-FR')} · ${c.heightMm.toLocaleString('fr-FR')} mm`],
+    c.sizeMm
+      ? ['Dimensions · hauteur', `${c.sizeMm.map((v) => v.toLocaleString('fr-FR')).join(' × ')} · ${c.heightMm.toLocaleString('fr-FR')} mm`]
+      : ['Diamètre · hauteur', `${c.diameterMm.toLocaleString('fr-FR')} · ${c.heightMm.toLocaleString('fr-FR')} mm`],
     ['Introduction', c.year ? `${c.year}` : '—'],
   ]
   return (

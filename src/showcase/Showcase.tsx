@@ -13,6 +13,7 @@ import * as THREE from 'three'
 import { vitrine, watchById } from '../watches'
 import { type ShowcaseEntry, hasMovement } from '../engine/types'
 import { MovementSim } from '../engine/movement'
+import { movementExtent } from '../engine/plate'
 import type { MovementModel } from '../three/buildMovement'
 import type { Quality } from '../three/materials'
 import { useViewer } from '../store'
@@ -24,6 +25,7 @@ import { buildExterior, type ExteriorModel, type FadeGroup } from './exterior'
 import { filterCatalog } from './filter'
 import { X } from './exteriorMaterials'
 import { loadGlbExterior } from './glb'
+import { Fader } from './fade'
 
 const ARC = 190 // rayon de l'arc de présentation (mm)
 const STEP = 0.36 // écart angulaire entre deux montres (rad) : ≈ 68 mm
@@ -74,11 +76,15 @@ function register(id: string, ex: ExteriorModel) {
   parent?.add(g)
 }
 
+/** Précompile les matériaux de fondu d'un habillage (sinon à-coup à la première ouverture). */
+let warmer: ((ex: ExteriorModel) => void) | null = null
+
 function exteriorFor(e: ShowcaseEntry, quality: Quality) {
   let ex = exteriors.get(e.id)
   if (!ex) {
     ex = buildExterior(e, quality)
     register(e.id, ex)
+    warmer?.(ex)
   }
   return ex
 }
@@ -170,6 +176,33 @@ export function Showcase({ quality }: { quality: Quality }) {
   // sol de la vitrine (voir le rendu) : pas d'ombre portée dure, ombres de contact floutées
   const floor = useRef<THREE.Mesh>(null)
   const contact = useRef<THREE.Group>(null)
+  const floorFade = useMemo(() => new Fader(), [])
+  useEffect(() => {
+    if (!floor.current) return
+    floorFade.add(floor.current)
+    const g = new THREE.Group()
+    g.add(...floorFade.warmup())
+    scene.add(g)
+    gl.compileAsync(g, camera, scene)
+      .catch(() => {})
+      .finally(() => scene.remove(g))
+  }, [floorFade, scene, gl, camera])
+
+  // précompilation asynchrone des matériaux de fondu, avec les lumières de la scène
+  warmer = (ex: ExteriorModel) => {
+    const g = new THREE.Group()
+    g.add(...ex.warmup())
+    scene.add(g)
+    gl.compileAsync(g, camera, scene)
+      .catch(() => {})
+      .finally(() => scene.remove(g))
+  }
+  useEffect(() => {
+    for (const ex of exteriors.values()) warmer?.(ex)
+    return () => {
+      warmer = null
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // construction immédiate des montres visibles (les autres suivent image par image)
   useMemo(() => {
@@ -311,7 +344,7 @@ export function Showcase({ quality }: { quality: Quality }) {
     const look = new THREE.Vector3(0, FLOOR_Y + (lifts.get(id) ?? 0), 0)
     return {
       vitrine: { cam: vitrineCamera(look, dV, new THREE.Vector3()), look, off: viewOffset(safeV, W, H) },
-      mouvement: { cam: new THREE.Vector3(0, 0, frameDistance(def.caliber.diameterMm + 7, safeM, H)), look: new THREE.Vector3(), off: viewOffset(safeM, W, H) },
+      mouvement: { cam: new THREE.Vector3(0, 0, frameDistance(movementExtent(def) + 6, safeM, H)), look: new THREE.Vector3(), off: viewOffset(safeM, W, H) },
     }
   }
 
@@ -427,6 +460,7 @@ export function Showcase({ quality }: { quality: Quality }) {
         const old = exteriors.get(e.id)
         old?.group.removeFromParent()
         register(e.id, ex)
+        warmer?.(ex)
       })
     }
 
@@ -472,12 +506,7 @@ export function Showcase({ quality }: { quality: Quality }) {
 
     // sol : s'efface pendant la transition
     const floorOpacity = tr0 ? 1 - seg(tr0.t, 0, 0.4) : 1
-    if (floor.current) {
-      const floorMat = floor.current.material as THREE.MeshStandardMaterial
-      floorMat.opacity = floorOpacity
-      floorMat.transparent = !!tr0
-      floor.current.visible = floorOpacity > 0.001
-    }
+    floorFade.set(floorOpacity)
     const shadowMat = (contact.current?.children[0] as THREE.Mesh | undefined)?.material as THREE.MeshBasicMaterial | undefined
     if (shadowMat) shadowMat.opacity = 2.2 * floorOpacity
 

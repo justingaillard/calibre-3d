@@ -103,7 +103,8 @@ export function wheelBlank(Z: number, m: number, arms = 4, bore = 0.09): GearBla
   return { outline: wheelOutline(Z, m), holes, radius: r + 1.35 * m }
 }
 
-export function escapeBlank(toothPoly: readonly (readonly [number, number])[], teeth: number, rootR: number, bore = 0.08): GearBlank {
+/** Roue d'échappement à dents en massue ; `skeleton` : roue ajourée (serge et bras fins). */
+export function escapeBlank(toothPoly: readonly (readonly [number, number])[], teeth: number, rootR: number, bore = 0.08, skeleton = false): GearBlank {
   const pitch = (2 * Math.PI) / teeth
   const pts: Pt[] = []
   // ordre angulaire croissant : dos (Br, mid, H), massue, flanc de repos (Lc → Fr), puis fond
@@ -116,9 +117,9 @@ export function escapeBlank(toothPoly: readonly (readonly [number, number])[], t
     const aBrNext = Math.atan2(Br[1], Br[0]) + a + pitch
     for (const q of [0.2, 0.4, 0.6, 0.8]) pts.push(P(rootR, aFr + (aBrNext - aFr) * q))
   }
-  const rimIn = rootR - 0.16
-  const hub = 0.38
-  const holes = [...crossingHoles(rimIn, hub, 5, 0.13, 0.3), circle(0, 0, bore, 24)]
+  const rimIn = rootR - (skeleton ? 0.1 : 0.16)
+  const hub = skeleton ? 0.3 : 0.38
+  const holes = [...crossingHoles(rimIn, hub, 5, skeleton ? 0.075 : 0.13, 0.3), circle(0, 0, bore, 24)]
   return { outline: pts, holes, radius: Math.max(...toothPoly.map(([x, y]) => Math.hypot(x, y))) }
 }
 

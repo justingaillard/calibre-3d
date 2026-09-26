@@ -5,6 +5,7 @@ import { toString } from '../src/engine/rational'
 import { deg, dist, toDeg } from '../src/engine/geom2d'
 import { watches } from '../src/watches'
 import { enLettres } from '../src/engine/fr'
+import { insidePlate } from '../src/engine/plate'
 
 /**
  * Ces tests tournent automatiquement sur CHAQUE fichier de montre.
@@ -131,6 +132,26 @@ for (const def of watches) {
           if (overlapZ && dist(f.pos, g.pos) < f.r + g.r + 0.05) clashes.push(`${f.id} ↔ ${g.id} (${dist(f.pos, g.pos).toFixed(2)} < ${(f.r + g.r).toFixed(2)})`)
         }
       expect(clashes).toEqual([])
+    })
+
+    test('implantation : tout tient dans la platine (ronde ou de forme)', () => {
+      const outside: string[] = []
+      const tip = (m: number, z: number) => (m * z) / 2 + 1.35 * m
+      for (const a of cm.arbors)
+        for (const c of a.components) {
+          const d = c.def
+          const r =
+            d.kind === 'escape-wheel'
+              ? def.regulator.escapeRadius
+              : d.kind === 'rotor'
+                ? d.radius
+                : d.kind === 'pinion' || d.kind === 'cannon'
+                  ? tip(c.module, c.teeth) - 0.45 * c.module
+                  : tip(c.module, c.teeth)
+          if (!insidePlate(def, a.pos, r, 0.2)) outside.push(c.key)
+        }
+      if (!insidePlate(def, def.regulator.balanceAt, def.regulator.balanceRadius, 0.2)) outside.push('balancier')
+      expect(outside).toEqual([])
     })
   })
 }

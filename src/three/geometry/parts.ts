@@ -317,6 +317,17 @@ export function balanceGeometry(R: number, z0: number, z1: number, arms = 3) {
   return merge([rim, armsG])
 }
 
+/**
+ * Écrou de réglage inertiel (balancier libre) : petit cylindre fendu vissé dans la serge,
+ * orienté vers le centre ; le tourner déplace sa masse et ajuste la marche.
+ */
+export function inertiaNutGeometry(z0: number, z1: number, r = 0.27) {
+  const body = extrude(toShapes([circle(0, 0, r, 28)]), z0, z1, { bevel: 0.03 })
+  // fente de tournevis sur la face supérieure
+  const slot = extrude(toShapes([[[-r, -0.035], [r, -0.035], [r, 0.035], [-r, 0.035]]]), z1 - 0.02, z1 + 0.005, {})
+  return merge([body, slot])
+}
+
 /** Plateau (grand et petit) + cheville ; la cheville pointe vers −Y (vers l'ancre) à φ = 0. */
 export function rollerGeometry(pinRadius: number, level: [number, number]) {
   const [a, b] = level

@@ -50,6 +50,20 @@ export const difference = (a: Poly[], b: Poly[]) => boolOp(ClipperLib.ClipType.c
 export const intersect = (a: Poly[], b: Poly[]) => boolOp(ClipperLib.ClipType.ctIntersection, a, b)
 export const offset = (polys: Poly[], delta: number) => fromPaths(inflate(polys.map(toPath), delta * S, ClipperLib.EndType.etClosedPolygon))
 /** Bras de largeur w entre deux points (extrémités arrondies). */
+/** Rectangle à coins arrondis centré (w × h, rayon r). */
+export function roundedRect(w: number, h: number, r: number): Poly {
+  const pts: Pt[] = []
+  const n = 10
+  const corners: [number, number, number][] = [
+    [w / 2 - r, h / 2 - r, 0],
+    [-w / 2 + r, h / 2 - r, Math.PI / 2],
+    [-w / 2 + r, -h / 2 + r, Math.PI],
+    [w / 2 - r, -h / 2 + r, (3 * Math.PI) / 2],
+  ]
+  for (const [cx, cy, a0] of corners) for (let i = 0; i <= n; i++) pts.push([cx + r * Math.cos(a0 + (i / n) * (Math.PI / 2)), cy + r * Math.sin(a0 + (i / n) * (Math.PI / 2))])
+  return pts
+}
+
 export const capsule = (a: Pt, b: Pt, w: number) => fromPaths(inflate([toPath([a, b])], (w / 2) * S, ClipperLib.EndType.etOpenRound))
 /** Congés concaves (fermeture morphologique). */
 export const close = (p: Poly[], r: number) => offset(offset(p, r), -r)

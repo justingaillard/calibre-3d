@@ -1,13 +1,14 @@
-import { deriveWatch } from '../engine/derive'
-import generic from './generic-2824'
+import { defineWatch } from '../engine/types'
 
 /**
- * Rolex Submariner Date — calibre 3235 (reconstitution provisoire).
- * La phase 4 donnera au 3235 sa propre implantation (échappement Chronergy ajouré,
- * pont de balancier traversant). En attendant : même architecture automatique à
- * ancre suisse 4 Hz que la référence, avec les caractéristiques publiques du 3235.
+ * Rolex Submariner Date — calibre 3235 (2015).
+ * Automatique à remontage bidirectionnel, 28 800 alt/h, 70 h de réserve, 31 rubis,
+ * Ø 28,5 mm. Signes distinctifs rendus ici : pont de balancier traversant (tenu des
+ * deux côtés), balancier à inertie variable sans raquette (écrous d'or), spiral bleu
+ * paramagnétique, échappement Chronergy à roue ajourée, grand barillet de 70 h.
+ * L'implantation est reconstituée (le plan du calibre n'est pas public).
  */
-export default deriveWatch(generic, {
+export default defineWatch({
   id: 'rolex-submariner-date',
   model: {
     name: 'Submariner Date',
@@ -29,8 +30,6 @@ export default deriveWatch(generic, {
     heightMm: 6.0,
     year: 2015,
   },
-  regulator: { ...generic.regulator, variant: 'chronergy', amplitudeFullDeg: 300, amplitudeLowDeg: 185 },
-  dial: { ...generic.dial, color: 'black-lacquer' },
   exterior: {
     case: { shape: 'round', width: 41, thickness: 12.5, metal: 'steel', lugWidth: 21, crownGuards: true },
     bezel: { kind: 'diver', color: '#0b0c0e' },
@@ -38,11 +37,381 @@ export default deriveWatch(generic, {
     hands: { style: 'sword', color: 'steel', lume: true, seconds: 'center' },
     strap: { kind: 'bracelet' },
     crown: 'fluted',
-    movementScale: 28.5 / 25.6,
+  },
+  regulator: {
+    type: 'swiss-lever',
+    variant: 'chronergy',
+    escapeArbor: 'escape',
+    escapeTeeth: 15,
+    escapeRadius: 2.2,
+    liftAngleDeg: 52,
+    amplitudeFullDeg: 300,
+    amplitudeLowDeg: 185,
+    balanceAt: [-5.2018, -6.8128],
+    balanceRadius: 4.8,
+    hairspringTurns: 14,
+    balanceArms: 2,
+    inertiaNuts: 4,
+    hairspring: 'parachrom',
+    level: { escape: [0.9, 1.02], balance: [2.0, 2.24], roller: [0.84, 1.06] },
+  },
+  plate: { level: [-0.9, 0], radius: 14.1 },
+  arbors: [
+    {
+      id: 'barrel',
+      subassembly: 'energie',
+      info: {
+        fr: 'Barillet',
+        tech: 'Tambour de barillet à parois minces',
+        role: 'Il contient le ressort moteur. Ses parois amincies laissent la place à un ressort plus long : 70 heures de réserve. Il fait un tour toutes les 7 h 30.',
+        material: 'Laiton, denture taillée',
+        approximate: 'Denture de 90 dents plausible, non publiée',
+      },
+      place: { from: 'center', link: 'm-barrel-center', angleDeg: 78 },
+      span: [0.3, 1.55],
+      components: [{ id: 'drum', kind: 'barrel', teeth: 90, level: [0.3, 0.5], drumLevel: [0.3, 1.55] }],
+    },
+    {
+      id: 'barrel-arbor',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Arbre de barillet et roue de rochet',
+        tech: 'Rochet',
+        role: "L'arbre accroche le centre du ressort. La roue de rochet reçoit le remontage (couronne ou masse oscillante) ; le cliquet l'empêche de revenir en arrière.",
+        material: 'Acier, rochet colimaçonné',
+      },
+      place: { coaxial: 'barrel' },
+      span: [-0.4, 2.85],
+      components: [{ id: 'ratchet', kind: 'ratchet', teeth: 80, level: [2.65, 2.85] }],
+    },
+    {
+      id: 'center',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de centre',
+        tech: 'Grande moyenne',
+        role: "Premier mobile du rouage, entraîné par le barillet. Elle fait exactement un tour par heure et porte, côté cadran, la chaussée qui entraîne l'aiguille des minutes.",
+        material: 'Laiton doré, pignon acier',
+      },
+      place: { at: [0, 0] },
+      span: [-1.2, 0.7],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 12, level: [0.3, 0.5] },
+        { id: 'wheel', kind: 'wheel', teeth: 80, level: [0.1, 0.22], crossings: 4 },
+      ],
+    },
+    {
+      id: 'third',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue moyenne',
+        tech: 'Troisième roue',
+        role: 'Mobile intermédiaire qui multiplie la vitesse entre la roue de centre (1 tour/h) et la roue de secondes (1 tour/min).',
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { from: 'center', link: 'm-center-third', angleDeg: 150 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [0.1, 0.22] },
+        { id: 'wheel', kind: 'wheel', teeth: 75, level: [1.6, 1.72], crossings: 4 },
+      ],
+    },
+    {
+      id: 'fourth',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de secondes',
+        tech: 'Quatrième roue, seconde au centre directe',
+        role: "Elle fait un tour par minute. Son long pivot traverse l'axe creux de la roue de centre pour porter la trotteuse au centre du cadran.",
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { at: [0, 0] },
+      span: [-2.25, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [1.6, 1.72] },
+        { id: 'wheel', kind: 'wheel', teeth: 112, level: [1.8, 1.92], crossings: 5 },
+      ],
+    },
+    {
+      id: 'escape',
+      subassembly: 'echappement',
+      jeweled: true,
+      info: {
+        fr: "Roue d'échappement Chronergy",
+        tech: 'Roue ajourée en nickel-phosphore',
+        role: "Dernière roue du rouage : ses 15 dents sont libérées une à une par l'ancre. Ajourée pour être plus légère, en nickel-phosphore insensible aux champs magnétiques ; la géométrie des dents et des palettes est optimisée pour transmettre plus d'énergie au balancier.",
+        material: 'Nickel-phosphore (LIGA)',
+        approximate: 'Profil fin des dents et des palettes non publié : ancre suisse classique',
+      },
+      place: { from: 'fourth', link: 'm-fourth-escape', angleDeg: 268 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 7, level: [1.8, 1.92] },
+        { id: 'wheel', kind: 'escape-wheel', level: [0.9, 1.02] },
+      ],
+    },
+    {
+      id: 'cannon',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Chaussée',
+        tech: 'Pignon de chaussée',
+        role: "Montée à friction sur l'axe de la roue de centre : elle tourne avec lui en marche, mais peut glisser quand on met la montre à l'heure. Elle porte l'aiguille des minutes.",
+        material: 'Acier',
+      },
+      place: { coaxial: 'center' },
+      span: [-2.1, -0.9],
+      components: [{ id: 'pinion', kind: 'cannon', leaves: 12, level: [-1.2, -1.05], tube: [-2.1, -0.9] }],
+    },
+    {
+      id: 'minute',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue de minuterie',
+        tech: 'Renvoi de minuterie',
+        role: 'Réduit la rotation de la chaussée pour entraîner la roue des heures : 36/12 × 40/10 = 12 tours de minutes pour 1 tour des heures.',
+        material: 'Laiton',
+      },
+      place: { from: 'cannon', link: 'm-cannon-minute', angleDeg: 215 },
+      span: [-1.45, -0.9],
+      components: [
+        { id: 'wheel', kind: 'wheel', teeth: 36, level: [-1.2, -1.08], crossings: 0, material: 'brass' },
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [-1.42, -1.27] },
+      ],
+    },
+    {
+      id: 'hour',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue des heures',
+        tech: 'Roue à canon',
+        role: "Tourne librement autour de la chaussée et fait un tour en 12 heures. Son canon porte l'aiguille des heures.",
+        material: 'Laiton',
+      },
+      place: { coaxial: 'center' },
+      span: [-1.95, -1.3],
+      components: [{ id: 'wheel', kind: 'hour-wheel', teeth: 40, level: [-1.42, -1.3], tube: [-1.95, -1.3] }],
+    },
+    {
+      id: 'crown-wheel',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Roue de couronne',
+        tech: 'Roue de couronne',
+        role: 'Transmet la rotation de la tige de remontoir (par une denture en contrate) à la roue de rochet.',
+        material: 'Acier colimaçonné',
+      },
+      place: { from: 'barrel-arbor', link: 'm-ratchet-crown', angleDeg: -49.5 },
+      span: [2.6, 2.9],
+      components: [{ id: 'wheel', kind: 'crown-wheel', teeth: 30, level: [2.65, 2.85] }],
+    },
+    {
+      id: 'rotor',
+      subassembly: 'automatique',
+      info: {
+        fr: 'Masse oscillante',
+        tech: 'Rotor « perpétuel »',
+        role: "Demi-disque lourd qui pivote librement au moindre mouvement du poignet. Par ses roues d'inversion, il remonte le ressort dans les deux sens de rotation.",
+        material: 'Maillechort, bord en alliage lourd',
+      },
+      place: { at: [0, 0] },
+      span: [3.0, 4.05],
+      components: [
+        { id: 'weight', kind: 'rotor', level: [3.55, 3.85], radius: 13.5 },
+        { id: 'pinion', kind: 'pinion', leaves: 12, level: [3.05, 3.17] },
+      ],
+    },
+    {
+      id: 'reverser',
+      subassembly: 'automatique',
+      jeweled: true,
+      info: {
+        fr: "Roue d'inversion",
+        tech: 'Inverseur à cliquets',
+        role: "Reçoit la rotation du rotor dans les deux sens. Ses cliquets internes ne transmettent qu'un seul sens au pignon : le remontage est bidirectionnel.",
+        material: 'Laiton, cliquets acier',
+        approximate: 'Architecture simplifiée à un inverseur (le calibre réel en compte deux)',
+      },
+      place: { between: ['rotor', 'reduction'], links: ['m-rotor-reverser', 'm-reverser-reduction'], side: 1 },
+      span: [2.85, 3.2],
+      components: [{ id: 'wheel', kind: 'wheel', teeth: 36, level: [3.05, 3.17], crossings: 4 }],
+    },
+    {
+      id: 'reverser-out',
+      subassembly: 'automatique',
+      oneWayFrom: 'reverser',
+      info: {
+        fr: "Pignon d'inversion",
+        role: 'Sortie à sens unique de l’inverseur.',
+        material: 'Acier',
+      },
+      place: { coaxial: 'reverser' },
+      span: [2.85, 3.05],
+      components: [{ id: 'pinion', kind: 'pinion', leaves: 8, level: [2.9, 3.0] }],
+    },
+    {
+      id: 'reduction',
+      subassembly: 'automatique',
+      jeweled: true,
+      info: {
+        fr: 'Roue de réduction',
+        tech: 'Renvoi de remontage automatique',
+        role: 'Démultiplie fortement la rotation du rotor : 144 tours de masse pour un tour d’arbre de barillet.',
+        material: 'Laiton doré',
+        approximate: 'Rapport de démultiplication plausible',
+      },
+      place: { from: 'barrel-arbor', link: 'm-ratchet-reduction', angleDeg: 215 },
+      span: [2.6, 3.2],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [2.65, 2.85] },
+        { id: 'wheel', kind: 'wheel', teeth: 48, level: [2.9, 3.0], crossings: 4 },
+      ],
+    },
+  ],
+  links: [
+    { id: 'm-barrel-center', kind: 'mesh', a: 'barrel.drum', b: 'center.pinion', module: 0.11 },
+    { id: 'm-center-third', kind: 'mesh', a: 'center.wheel', b: 'third.pinion', module: 0.1 },
+    { id: 'm-third-fourth', kind: 'mesh', a: 'third.wheel', b: 'fourth.pinion', module: 'fit' },
+    { id: 'm-fourth-escape', kind: 'mesh', a: 'fourth.wheel', b: 'escape.pinion', module: 0.075 },
+    { id: 'f-center-cannon', kind: 'friction', a: 'center.wheel', b: 'cannon.pinion' },
+    { id: 'm-cannon-minute', kind: 'mesh', a: 'cannon.pinion', b: 'minute.wheel', module: 0.1 },
+    { id: 'm-minute-hour', kind: 'mesh', a: 'minute.pinion', b: 'hour.wheel', module: 'fit' },
+    { id: 'm-ratchet-crown', kind: 'mesh', a: 'barrel-arbor.ratchet', b: 'crown-wheel.wheel', module: 0.105 },
+    { id: 'm-ratchet-reduction', kind: 'mesh', a: 'barrel-arbor.ratchet', b: 'reduction.pinion', module: 0.105 },
+    { id: 'm-rotor-reverser', kind: 'mesh', a: 'rotor.pinion', b: 'reverser.wheel', module: 0.1 },
+    { id: 'm-reverser-reduction', kind: 'mesh', a: 'reverser-out.pinion', b: 'reduction.wheel', module: 0.1 },
+  ],
+  hands: {
+    hours: { arbor: 'hour', style: 'dauphine', length: 8.6, level: -1.97 },
+    minutes: { arbor: 'cannon', style: 'dauphine', length: 12.4, level: -2.08 },
+    seconds: { arbor: 'fourth', style: 'needle', length: 13.0, level: -2.2 },
+  },
+  dial: { level: -1.86, radius: 14.6, color: 'black-lacquer' },
+  bridges: [
+    {
+      id: 'balance-bridge',
+      kind: 'balance-bridge',
+      info: {
+        fr: 'Pont de balancier traversant',
+        tech: 'Pont de balancier',
+        role: "Il tient le balancier par-dessus, fixé de part et d'autre par deux vis — plus rigide qu'un coq en porte-à-faux : le balancier reste mieux centré en cas de choc. Sa hauteur est réglable pour ajuster le jeu du balancier.",
+        material: 'Maillechort',
+      },
+      holds: ['@balance'],
+      feet: [
+        [-0.43, -10.45],
+        [-9.97, -3.17],
+      ],
+      screws: [
+        [-0.43, -10.45],
+        [-9.97, -3.17],
+      ],
+      level: [2.5, 2.95],
+      width: 2.6,
+      finish: 'cotes',
+    },
+    {
+      id: 'train-bridge',
+      info: {
+        fr: 'Pont de rouage',
+        tech: 'Pont de finissage',
+        role: 'Tient les pivots supérieurs des roues de secondes, moyenne et d’échappement. Décoré de côtes de Genève.',
+        material: 'Maillechort',
+      },
+      holds: ['fourth', 'third', 'escape'],
+      feet: [
+        [-9.8, 3.4],
+        [3.6, -8.2],
+      ],
+      screws: [
+        [-9.3, 3.5],
+        [3.4, -7.7],
+      ],
+      level: [2.0, 2.6],
+      width: 3.6,
+      avoid: [
+        { at: '@balance', radius: 5.15 },
+        { at: 'balance-bridge', radius: 0.3 },
+      ],
+      finish: 'cotes',
+    },
+    {
+      id: 'barrel-bridge',
+      info: {
+        fr: 'Pont de barillet',
+        role: "Maintient le grand barillet et porte la roue de rochet et la roue de couronne. C'est le plus grand pont du mouvement.",
+        material: 'Maillechort',
+      },
+      holds: ['barrel-arbor', 'crown-wheel'],
+      pads: [{ at: 'barrel-arbor', radius: 5.2 }],
+      feet: [
+        [-4.2, 10.9],
+        [10.0, 6.8],
+        [4.6, 12.3],
+      ],
+      screws: [
+        [-3.8, 10.4],
+        [9.5, 6.4],
+        [4.4, 11.8],
+      ],
+      level: [2.0, 2.6],
+      width: 3.6,
+      avoid: [
+        { at: 'train-bridge', radius: 0.14 },
+        { at: [6.05, 0], radius: 0.8 },
+      ],
+      finish: 'cotes',
+    },
+    {
+      id: 'pallet-bridge',
+      info: {
+        fr: "Pont d'ancre",
+        role: "Petit pont qui tient le pivot supérieur de l'ancre, glissé sous le balancier.",
+        material: 'Maillechort',
+      },
+      holds: ['@pallet'],
+      feet: [[1.2, -7.4]],
+      screws: [[1.2, -7.4]],
+      level: [1.3, 1.75],
+      width: 1.6,
+      finish: 'cotes',
+    },
+    {
+      id: 'auto-bridge',
+      info: {
+        fr: "Pont d'automatique",
+        role: "Porte l'axe de la masse oscillante et le train de remontage automatique (inverseur, réduction).",
+        material: 'Maillechort',
+      },
+      holds: ['rotor', 'reverser', 'reduction'],
+      feet: [
+        [-8.4, 6.6],
+        [5.4, -3.6],
+      ],
+      screws: [
+        [-8.0, 6.2],
+        [5.0, -3.3],
+      ],
+      level: [3.2, 3.42],
+      width: 3.6,
+      avoid: [{ at: '@balance', radius: 5.2 }],
+      finish: 'perlage',
+    },
+  ],
+  winding: {
+    stem: { level: 2.3, from: 5.3, to: 15.6 },
+    windingPinionX: 6.05,
   },
   approximations: [
-    "Reconstitution provisoire : implantation du mouvement de référence, mise à l'échelle du diamètre réel du 3235 (28,5 mm). L'implantation propre arrive en phase 4.",
-    'Spiral bleu type Parachrom (couche d’oxyde) ; roue et ancre Chronergy non encore ajourées.',
-    'Caractéristiques publiques : 28 800 alt/h, 70 h de réserve, 31 rubis, introduit en 2015.',
+    'Caractéristiques publiques : 28 800 alt/h, 70 h de réserve, 31 rubis, Ø 28,5 mm × 6,0 mm, introduit en 2015.',
+    "Implantation reconstituée (le plan du calibre n'est pas public) : positions des mobiles, formes des ponts et dentures plausibles, rapports exacts (1 tour/h, 1 tour/min, 28 800 alt/h).",
+    'Échappement Chronergy : roue ajourée rendue ; la géométrie brevetée des dents et des palettes n’est pas publiée — ancre suisse classique, angle de levée 52°.',
+    'Remontage automatique simplifié à un inverseur à cliquets (le calibre réel utilise deux roues d’inversion).',
+    'Quantième instantané (date) : ajouté avec l’atelier des complications (phase 5).',
   ],
 })

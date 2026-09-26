@@ -8,11 +8,13 @@
  */
 import * as THREE from 'three'
 import { type ExteriorDef, type ShowcaseEntry, hasMovement } from '../engine/types'
-import { type Poly, type Pt, circle, difference, extrude, lathe, merge, offset, open, simplify, toShapes, union } from '../three/geometry/shapes'
+import { plateOutline } from '../engine/plate'
+import { type Poly, type Pt, circle, difference, extrude, lathe, merge, offset, open, roundedRect, simplify, toShapes, union } from '../three/geometry/shapes'
 import { dauphineHand } from '../three/geometry/parts'
 import { type Quality, getMaterials } from '../three/materials'
 import { X } from './exteriorMaterials'
 import { dialPrint, fontsReady, makeCanvas, subdialSpot } from '../three/dialPrint'
+import { Fader } from './fade'
 
 export type FadeGroup = 'strap' | 'caseback' | 'case' | 'dial'
 
@@ -26,24 +28,13 @@ export interface ExteriorModel {
   scale: number
   update(date: Date): void
   setFade(g: FadeGroup, o: number): void
+  /** Petits maillages portant les matériaux de fondu, à précompiler (voir fade.ts). */
+  warmup(): THREE.Object3D[]
   dims: { width: number; height: number; zBack: number; zTop: number }
   dispose(): void
 }
 
 const TAU = Math.PI * 2
-
-function roundedRect(w: number, h: number, r: number): Poly {
-  const pts: Pt[] = []
-  const n = 10
-  const corners: [number, number, number][] = [
-    [w / 2 - r, h / 2 - r, 0],
-    [-w / 2 + r, h / 2 - r, Math.PI / 2],
-    [-w / 2 + r, -h / 2 + r, Math.PI],
-    [w / 2 - r, -h / 2 + r, (3 * Math.PI) / 2],
-  ]
-  for (const [cx, cy, a0] of corners) for (let i = 0; i <= n; i++) pts.push([cx + r * Math.cos(a0 + (i / n) * (Math.PI / 2)), cy + r * Math.sin(a0 + (i / n) * (Math.PI / 2))])
-  return pts
-}
 
 /** Permutation (x,y,z) → (z,x,y) : une forme tracée en (Y,Z) puis extrudée le long de X. */
 const toSideways = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)
@@ -68,7 +59,7 @@ export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorM
   const group = new THREE.Group()
   const head = new THREE.Group()
   group.add(head)
-  const fade: Record<FadeGroup, THREE.Mesh[]> = { strap: [], caseback: [], case: [], dial: [] }
+  const fade: Record<FadeGroup, Fader> = { strap: new Fader(), caseback: new Fader(), case: new Fader(), dial: new Fader() }
   const disposables: THREE.BufferGeometry[] = []
   const matClones = new Map<THREE.Material, THREE.Material>()
   /** Chaque montre a ses propres matériaux (pour pouvoir les fondre séparément). */
@@ -76,8 +67,6 @@ export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorM
     let k = matClones.get(m)
     if (!k) {
       k = m.clone()
-      k.userData.baseOpacity = m.opacity
-      k.userData.baseTransparent = m.transparent
       matClones.set(m, k)
     }
     return k
@@ -87,11 +76,10 @@ export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorM
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material)
     // un verre (saphir, loupe) laisse passer la lumière : il ne projette pas d'ombre
     const glass = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.transparent)
-    mesh.userData.castsShadow = !glass
     mesh.castShadow = !glass
     mesh.receiveShadow = true
     disposables.push(mesh.geometry)
-    fade[fg].push(mesh)
+    fade[fg].add(mesh)
     return mesh
   }
   const add = (g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], fg: FadeGroup, parent: THREE.Object3D = head) => {
@@ -207,7 +195,7 @@ export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorM
       ;(print.material as THREE.MeshStandardMaterial).color = new THREE.Color('#e3e6ea')
       print.position.z = zTop - 0.235
       head.add(print)
-      fade.case.push(print)
+      fade.case.add(print)
       disposables.push(print.geometry)
       if (ex.bezel.kind === 'diver') {
         const pip = add(new THREE.CylinderGeometry(0.75, 0.75, 0.2, 24).rotateX(Math.PI / 2), X.lume(), 'case')
@@ -295,10 +283,13 @@ export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorM
   // quand le fond devient transparent
   const scale = ex.movementScale ?? 1
   const dialDepth = hasMovement(entry) ? -entry.dial.level : 1.86
-  const mvR = entry.caliber.diameterMm / 2 + 0.15
+  // logement épousant le contour du mouvement (rond ou de forme)
+  const seat = hasMovement(entry)
+    ? offset([plateOutline(entry).map(([x, y]) => [x * scale, y * scale] as Pt)], 0.15)
+    : [circle(0, 0, entry.caliber.diameterMm / 2 + 0.15, 128)]
   const ringTop = dialZ - 0.42 - 0.3 * scale - 0.05
   const ringBot = zBack + (round ? 1.35 : 1.2)
-  if (ringTop - ringBot > 0.3) add(extrude(toShapes([innerShape], [circle(0, 0, mvR, 128)]), ringBot, ringTop, { bevel: 0.1 }), [X.brushed('steel', 1), X.polished('steel')], 'case')
+  if (ringTop - ringBot > 0.3) add(extrude(toShapes([innerShape], seat), ringBot, ringTop, { bevel: 0.1 }), [X.brushed('steel', 1), X.polished('steel')], 'case')
 
   // ------------------------------------------------------------------ cadran
   const M = getMaterials(quality)
@@ -319,7 +310,7 @@ export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorM
   ;(printMesh.material as THREE.MeshStandardMaterial).alphaMap = dialPrint(ex.dial, dialRadius, round, W, H, printPx)
   printMesh.position.z = dialZ + 0.015
   head.add(printMesh)
-  fade.dial.push(printMesh)
+  fade.dial.add(printMesh)
   disposables.push(printMesh.geometry)
 
   // index appliqués
@@ -507,21 +498,15 @@ export function buildExterior(entry: ShowcaseEntry, quality: Quality): ExteriorM
     update,
     dims: { width: W, height: H + 2 * lugLen, zBack, zTop },
     setFade(g, o) {
-      for (const mesh of fade[g]) {
-        mesh.visible = o > 0.01
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-        for (const mat of mats) {
-          const base = (mat.userData.baseOpacity as number | undefined) ?? 1
-          mat.opacity = base * o
-          mat.transparent = o < 0.999 || !!mat.userData.baseTransparent
-          mat.depthWrite = o >= 0.999 && !mat.userData.baseTransparent
-        }
-        mesh.castShadow = !!mesh.userData.castsShadow && o > 0.5
-      }
+      fade[g].set(o)
+    },
+    warmup() {
+      return Object.values(fade).flatMap((f) => f.warmup())
     },
     dispose() {
       for (const g of disposables) g.dispose()
       for (const m of matClones.values()) m.dispose()
+      for (const f of Object.values(fade)) f.dispose()
     },
   }
 }

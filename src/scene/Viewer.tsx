@@ -16,6 +16,7 @@ import { WatchControls, presetQuat } from './watchControls'
 import { lookOf } from './looks'
 import { ghostMaterial } from '../three/appearance'
 import { getMovement, handoff } from './movementCache'
+import { movementExtent } from '../engine/plate'
 import { MID_LEVEL, SHADOW_NEAR, applyViewOffset, frameDistance, safeRect, setShadowSpan } from './framing'
 
 /**
@@ -151,7 +152,7 @@ function Rig({ def, quality }: { def: WatchDefinition; quality: Quality }) {
   useLayoutEffect(() => applyViewOffset(camera as THREE.PerspectiveCamera, safe, size.width, size.height), [camera, safe, size])
   // cadrage : distance pour qu'une zone de `mm` (monde) tienne dans la zone libre
   const frame = useCallback((mm: number) => frameDistance(mm, safe, size.height), [safe, size])
-  const fitDist = frame(def.caliber.diameterMm + 7)
+  const fitDist = frame(movementExtent(def) + 6)
   const fitRef = useRef(fitDist)
   fitRef.current = fitDist
 

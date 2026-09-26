@@ -10,10 +10,11 @@ import type { PartInfo, Subassembly, WatchDefinition } from '../engine/types'
 import { type MaterialSet, type Quality, CIRCULAR_UV_RADIUS, getMaterials } from './materials'
 import { dialPrint } from './dialPrint'
 import { enLettres } from '../engine/fr'
+import { plateOutline } from '../engine/plate'
 import { escapeBlank, pinionOutline, ratchetOutline, wheelBlank, wheelOutline } from './geometry/gears'
 import { buildBridges } from './geometry/bridges'
 import * as P from './geometry/parts'
-import { circle, extrude, lathe, merge, simplify, toShapes } from './geometry/shapes'
+import { circle, extrude, lathe, merge, roundedRect, simplify, toShapes } from './geometry/shapes'
 import { engravingTexture } from './textures'
 import { COMMON_PARTS, buildChains, buildFlow, type Chain, type FlowEdge } from '../engine/flow'
 import { type Look, applyLook } from './appearance'
@@ -76,7 +77,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     for (const o of objs) o.traverse((c) => (c.userData.partId = id))
   }
 
-  const R = def.plate.radius ?? def.caliber.diameterMm / 2
+  const outline = plateOutline(def, 256).map(([x, y]) => [x, y] as [number, number])
   const bridges = buildBridges(cm)
   const t2 = performance.now()
   const holderTop = new Map<string, number>()
@@ -96,7 +97,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
 
   // ------------------------------------------------------------ platine
   const [pl0, pl1] = def.plate.level
-  const plate = mesh(extrude(toShapes([circle(0, 0, R, 256)]), pl0, pl1, { bevel: 0.1 }), [M.rhodiumPerlage, M.rhodiumPolished])
+  const plate = mesh(extrude(toShapes([outline]), pl0, pl1, { bevel: 0.1 }), [M.rhodiumPerlage, M.rhodiumPolished])
   register('platine', null, null, plate)
 
   // ------------------------------------------------------------ mobiles
@@ -188,7 +189,8 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
         }
         case 'escape-wheel': {
           const eg = cm.escapement.geometry
-          const blank = escapeBlank(eg.tooth, def.regulator.escapeTeeth, eg.rootRadius)
+          // Chronergy : roue ajourée (moins d'inertie), en nickel-phosphore
+          const blank = escapeBlank(eg.tooth, def.regulator.escapeTeeth, eg.rootRadius, 0.08, def.regulator.variant === 'chronergy')
           obj = mesh(extrude(toShapes([blank.outline], blank.holes), d.level[0], d.level[1], { bevel: 0.012 }), [M.steelSatin, M.steelPolished], g)
           break
         }
@@ -278,24 +280,36 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const balanceGroup = new THREE.Group()
   balanceGroup.position.set(bPos[0], bPos[1], 0)
   root.add(balanceGroup)
-  const balWheel = mesh(P.balanceGeometry(reg.balanceRadius, reg.level.balance[0], reg.level.balance[1]), M.glucydur, balanceGroup)
+  const balWheel = mesh(P.balanceGeometry(reg.balanceRadius, reg.level.balance[0], reg.level.balance[1], reg.balanceArms ?? 3), M.glucydur, balanceGroup)
+  // balancier à inertie variable : écrous d'or vissés dans la serge (pas de raquette)
+  const nuts: THREE.Object3D[] = []
+  for (let i = 0; i < (reg.inertiaNuts ?? 0); i++) {
+    const a = Math.PI / 4 + (i / (reg.inertiaNuts ?? 1)) * TAU
+    const rimW = Math.max(0.36, reg.balanceRadius * 0.085)
+    const r = reg.balanceRadius - rimW - 0.2
+    const nut = mesh(P.inertiaNutGeometry(reg.level.balance[0] + 0.01, reg.level.balance[1] - 0.01), M.gold, balanceGroup)
+    nut.position.set(r * Math.cos(a), r * Math.sin(a), 0)
+    nut.rotation.z = a
+    nuts.push(nut)
+  }
   const roller = mesh(P.rollerGeometry(eg.pinRadius, reg.level.roller), M.steelSatin, balanceGroup)
   const pin = mesh(P.impulsePinGeometry(eg.pinRadius, reg.level.roller), M.ruby, balanceGroup)
   const cockTop = holderTop.get('@balance') ?? 2.95
-  const cockDef = def.bridges.find((b) => b.kind === 'cock')
+  // support du balancier : coq (un pied) ou pont traversant (deux pieds)
+  const cockDef = def.bridges.find((b) => b.holds.includes('@balance'))
   const cockBottom = cockDef?.level[0] ?? 2.45
   const balStaff = mesh(P.staffGeometry(0.2, cockTop + 0.05, 0.1), M.steelPolished, balanceGroup)
   const hsZ0 = reg.level.balance[1] + 0.05
   const hsZ1 = Math.min(cockBottom - 0.03, hsZ0 + 0.13)
   const collet = mesh(P.tubeGeometry(0.1, 0.4, hsZ0 - 0.02, hsZ1 + 0.01), M.steelPolished, balanceGroup)
-  register('balancier', null, null, balWheel, roller, pin, balStaff, collet)
+  register('balancier', null, null, balWheel, roller, pin, balStaff, collet, ...nuts)
 
   const hsFrame = new THREE.Group()
   hsFrame.position.set(bPos[0], bPos[1], 0)
   hsFrame.rotation.z = gamma
   root.add(hsFrame)
   const hairspring = new P.Hairspring(0.42, reg.balanceRadius * 0.56, reg.hairspringTurns, hsZ0, hsZ1)
-  const hsMat = reg.variant === 'chronergy' ? M.parachrom : M.nivarox
+  const hsMat = reg.hairspring === 'parachrom' ? M.parachrom : M.nivarox
   const hsMesh = mesh(hairspring.geometry, hsMat, hsFrame)
   const stud = mesh(new THREE.CylinderGeometry(0.16, 0.16, cockBottom - hsZ0 + 0.02, 16).rotateX(Math.PI / 2), M.steelPolished, hsFrame)
   const [sx, sy] = hairspring.studPoint
@@ -311,15 +325,18 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const setting = mesh(shock.setting, M.steelPolished, shockGroup)
   const cap = mesh(shock.cap, M.ruby, shockGroup)
   const lyre = mesh(shock.lyre, M.gold, shockGroup)
-  const indexArm = mesh(
-    extrude(toShapes([...P.union([circle(0, 0, 1.05, 48), ...P.capsule([0, 0], [0, 3.6], 0.3), ...P.capsule([0, 0], [0, -1.6], 0.5)])], [circle(0, 0, 0.74, 48)]), cockTop, cockTop + 0.07, { bevel: 0.02 }),
-    [M.steelPolished, M.steelPolished],
-    shockGroup,
-  )
-  const cockFoot = cockDef?.feet[0]
-  if (cockFoot) indexArm.rotation.z = Math.atan2(cockFoot[1] - bPos[1], cockFoot[0] - bPos[0]) - Math.PI / 2 - (gamma + 0.4) + 0.12
   register('amortisseur', null, null, setting, cap, lyre)
-  register('raquette', null, null, indexArm)
+  // raquette (index) : seulement pour un balancier réglé par la longueur active du spiral
+  if (!reg.inertiaNuts) {
+    const indexArm = mesh(
+      extrude(toShapes([...P.union([circle(0, 0, 1.05, 48), ...P.capsule([0, 0], [0, 3.6], 0.3), ...P.capsule([0, 0], [0, -1.6], 0.5)])], [circle(0, 0, 0.74, 48)]), cockTop, cockTop + 0.07, { bevel: 0.02 }),
+      [M.steelPolished, M.steelPolished],
+      shockGroup,
+    )
+    const cockFoot = cockDef?.feet[0]
+    if (cockFoot) indexArm.rotation.z = Math.atan2(cockFoot[1] - bPos[1], cockFoot[0] - bPos[0]) - Math.PI / 2 - (gamma + 0.4) + 0.12
+    register('raquette', null, null, indexArm)
+  }
 
   // ------------------------------------------------------------ ponts
   const screwGeo = P.screwGeometry()
@@ -335,7 +352,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     const bm = mesh(geo, [finish, M.rhodiumPolished])
     const objs: THREE.Object3D[] = [bm]
     for (const f of b.def.feet) {
-      const pillar = mesh(P.tubeGeometry(0.001, b.def.kind === 'cock' ? 0.9 : 0.6, 0, z0 + 0.01), M.rhodiumMatte)
+      const pillar = mesh(P.tubeGeometry(0.001, b.def.kind === 'cock' ? 0.9 : b.def.kind === 'balance-bridge' ? 0.75 : 0.6, 0, z0 + 0.01), M.rhodiumMatte)
       pillar.position.set(f[0], f[1], 0)
       objs.push(pillar)
     }
@@ -390,14 +407,18 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const dialDef = def.dial
   const dialGroup = new THREE.Group()
   root.add(dialGroup)
+  // cadran rond, ou rectangulaire pour une montre de forme (même dessin que la montre)
+  const rect = dialDef.rect
+  const half = rect ? Math.max(...rect) / 2 : dialDef.radius
+  const dialShape = rect ? roundedRect(rect[0], rect[1], Math.min(...rect) * 0.06) : circle(0, 0, dialDef.radius, 256)
   mesh(
-    extrude(toShapes([circle(0, 0, dialDef.radius, 256)], [circle(0, 0, 0.75, 32)]), dialDef.level, dialDef.level + 0.3, { bevel: 0.05, uv: 'circular', uvRadius: dialDef.radius }),
+    extrude(toShapes([dialShape], [circle(0, 0, 0.75, 32)]), dialDef.level, dialDef.level + 0.3, { bevel: 0.05, uv: 'circular', uvRadius: half }),
     [dialMaterial(M, dialDef.color), M.rhodiumPolished],
     dialGroup,
   )
   // même cadran que la montre de la vitrine : chiffres, minuterie et inscriptions
   const face = def.exterior?.dial
-  const applied = !face || face.indices === 'baton' || face.indices === 'diver'
+  const applied = !rect && (!face || face.indices === 'baton' || face.indices === 'diver')
   const indexGeos: THREE.BufferGeometry[] = []
   for (let h = 0; h < 12 && applied; h++) {
     const a = Math.PI / 2 - (h * TAU) / 12
@@ -406,22 +427,23 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
       const w = 0.3
       const r0 = dialDef.radius - 3.3
       const r1 = dialDef.radius - 1.1
-      const rect: [number, number][] = [
+      const bar: [number, number][] = [
         [r0, off - w],
         [r1, off - w],
         [r1, off + w],
         [r0, off + w],
       ]
-      const rot = rect.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)] as [number, number])
+      const rot = bar.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)] as [number, number])
       indexGeos.push(extrude(toShapes([rot]), dialDef.level - 0.3, dialDef.level + 0.02, { bevel: 0.1 }))
     }
   }
   if (indexGeos.length) mesh(merge(indexGeos), M.handPolished, dialGroup)
-  const print = new THREE.Mesh(new THREE.PlaneGeometry(2 * dialDef.radius, 2 * dialDef.radius), M.ink.clone())
+  const print = new THREE.Mesh(new THREE.PlaneGeometry(2 * half, 2 * half), M.ink.clone())
   const printMat = print.material as THREE.MeshPhysicalMaterial
   const c = def.caliber
+  // l'impression d'un cadran rectangulaire se cale sur la boîte correspondante (cadran + marges)
   printMat.alphaMap = face
-    ? dialPrint({ ...face, subdials: undefined, powerReserve: undefined, date: undefined }, dialDef.radius, true, 0, 0, quality === 'medium' ? 1024 : 2048)
+    ? dialPrint({ ...face, subdials: undefined, powerReserve: undefined, date: undefined }, half, !rect, rect ? rect[0] + 3.8 : 0, rect ? rect[1] + 4.2 : 0, quality === 'medium' ? 1024 : 2048)
     : plainDialPrint(dialDef.radius, [c.winding === 'automatic' ? 'AUTOMATIQUE' : c.winding === 'manual' ? 'REMONTAGE MANUEL' : 'QUARTZ', `${c.jewels} RUBIS`])
   printMat.color.set(DARK_DIALS.has(dialDef.color) ? '#e9ecef' : '#15171a')
   printMat.side = THREE.DoubleSide

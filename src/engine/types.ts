@@ -106,7 +106,8 @@ export interface BridgeDef {
   width?: number
   /** Zones pleines supplémentaires (ex. le pont de barillet couvre tout le barillet). */
   pads?: { at: string; radius: number }[]
-  kind?: 'bridge' | 'cock'
+  /** 'cock' : coq en porte-à-faux (un pied) ; 'balance-bridge' : pont de balancier traversant (deux pieds). */
+  kind?: 'bridge' | 'cock' | 'balance-bridge'
   finish?: 'cotes' | 'perlage' | 'plain'
 }
 
@@ -133,7 +134,10 @@ export interface CaliberInfo {
   vph: number
   powerReserveH: number
   jewels: number
+  /** Diamètre (calibre rond) ou plus grande dimension (calibre de forme), mm. */
   diameterMm: number
+  /** Calibre de forme : largeur × longueur (mm). */
+  sizeMm?: [number, number]
   heightMm: number
   /** Année d'introduction du calibre. */
   year?: number
@@ -205,13 +209,23 @@ export interface WatchDefinition {
     balanceRadius: number
     level: { escape: [number, number]; balance: [number, number]; roller: [number, number] }
     hairspringTurns: number
+    /** Nombre de bras du balancier (3 par défaut). */
+    balanceArms?: number
+    /** Balancier à inertie variable (écrous de réglage sur la serge, sans raquette). */
+    inertiaNuts?: number
+    /** Alliage du spiral : bleu paramagnétique (Parachrom) ou Nivarox (par défaut). */
+    hairspring?: 'nivarox' | 'parachrom'
   }
-  /** `radius` : rayon géométrique de la platine (par défaut diamètre du calibre / 2). */
-  plate: { level: [number, number]; radius?: number }
+  /**
+   * `radius` : rayon géométrique de la platine (par défaut diamètre du calibre / 2) ;
+   * `shape` : platine de forme (tonneau) pour les calibres rectangulaires.
+   */
+  plate: { level: [number, number]; radius?: number; shape?: { kind: 'tonneau'; width: number; length: number; squareness?: number; bulge?: number } }
   arbors: ArborDef[]
   links: LinkDef[]
   hands: { hours: HandDef; minutes: HandDef; seconds?: HandDef }
-  dial: { level: number; radius: number; color: 'silver-sunburst' | 'black-lacquer' | 'white-enamel' | 'blue-sunburst' }
+  /** Cadran rond (`radius`) ou rectangulaire (`rect` : largeur × hauteur, mm). */
+  dial: { level: number; radius: number; rect?: [number, number]; color: 'silver-sunburst' | 'black-lacquer' | 'white-enamel' | 'blue-sunburst' }
   bridges: BridgeDef[]
   winding: {
     stem: { level: number; from: number; to: number }

@@ -5,6 +5,7 @@
  */
 import type { BridgeDef } from '../../engine/types'
 import type { CompiledMovement } from '../../engine/compile'
+import { plateOutline } from '../../engine/plate'
 import { type Poly, type Pt, capsule, circle, close, difference, intersect, offset, open, simplify, union } from './shapes'
 
 export interface BridgeShape {
@@ -17,9 +18,9 @@ export function resolvePoint(cm: CompiledMovement, ref: string): Pt {
   if (ref === '@balance') return cm.frame.B as Pt
   if (ref === '@pallet') return cm.frame.P as Pt
   if (ref === '@cock-foot') {
-    const cock = cm.def.bridges.find((b) => b.kind === 'cock')
-    if (!cock) throw new Error('Pas de coq')
-    return cock.feet[0]
+    const holder = cm.def.bridges.find((b) => b.holds.includes('@balance'))
+    if (!holder) throw new Error('Pas de pont de balancier')
+    return holder.feet[0]
   }
   const a = cm.byId.get(ref)
   if (!a) throw new Error(`Point inconnu : ${ref}`)
@@ -44,7 +45,7 @@ function mst(points: Pt[]): [Pt, Pt][] {
 }
 
 export function buildBridges(cm: CompiledMovement): BridgeShape[] {
-  const R = cm.def.plate.radius ?? cm.def.caliber.diameterMm / 2
+  const plate = offset([plateOutline(cm.def).map(([x, y]) => [x, y] as Pt)], -0.25)
   const out: BridgeShape[] = []
   for (const def of cm.def.bridges) {
     const pivots = def.holds.map((id) => ({ id, at: resolvePoint(cm, id) }))
@@ -62,6 +63,14 @@ export function buildBridges(cm: CompiledMovement): BridgeShape[] {
         parts.push(circle(head[0] + (foot[0] - head[0]) * t, head[1] + (foot[1] - head[1]) * t, r, 40))
       }
       polys = close(union(parts), 0.9)
+    } else if (def.kind === 'balance-bridge') {
+      // pont traversant : bande d'un pied à l'autre en passant par l'axe du balancier,
+      // bossage rond au centre (pierre et amortisseur), pieds élargis
+      const head = pivots[0].at
+      const [fa, fb] = def.feet
+      const parts: Poly[] = [circle(head[0], head[1], w * 0.78, 64), circle(fa[0], fa[1], w * 0.62), circle(fb[0], fb[1], w * 0.62)]
+      parts.push(...capsule(fa, head, w * 0.82), ...capsule(head, fb, w * 0.82))
+      polys = close(union(parts), w * 0.9)
     } else {
       const parts: Poly[] = []
       for (const p of pivots) parts.push(circle(p.at[0], p.at[1], Math.max(w * 0.62, 1.05)))
@@ -83,7 +92,7 @@ export function buildBridges(cm: CompiledMovement): BridgeShape[] {
       const c = typeof av.at === 'string' ? resolvePoint(cm, av.at) : av.at
       polys = difference(polys, [circle(c[0], c[1], av.radius, 128)])
     }
-    polys = intersect(polys, [circle(0, 0, R - 0.25, 180)])
+    polys = intersect(polys, plate)
     polys = open(polys, 0.35).map((p) => simplify(p))
     out.push({ def, polys, pivots })
   }

@@ -11,6 +11,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { GlbDef, ShowcaseEntry } from '../engine/types'
 import type { ExteriorModel, FadeGroup } from './exterior'
+import { Fader } from './fade'
 
 const loader = new GLTFLoader()
 
@@ -56,7 +57,8 @@ export async function loadGlbExterior(entry: ShowcaseEntry, glb: GlbDef): Promis
   head.add(scene)
   normalize(scene, glb, entry.exterior.case.width + 4)
   head.updateMatrixWorld(true)
-  const meshes: THREE.Mesh[] = []
+  // un modèle importé n'a pas de fond de boîte identifié : tout s'efface ensemble
+  const fader = new Fader()
   scene.traverse((o) => {
     const m = o as THREE.Mesh
     if (!m.isMesh) return
@@ -64,11 +66,7 @@ export async function loadGlbExterior(entry: ShowcaseEntry, glb: GlbDef): Promis
     // les verres du modèle ne projettent pas d'ombre
     m.castShadow = !(Array.isArray(m.material) ? m.material : [m.material]).some((x) => x.transparent)
     m.receiveShadow = true
-    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
-      mat.userData.baseOpacity = mat.opacity
-      mat.userData.baseTransparent = mat.transparent
-    }
-    meshes.push(m)
+    fader.add(m)
   })
 
   // aiguilles : pivot sur l'axe du cadran (origine après centrage)
@@ -114,23 +112,16 @@ export async function loadGlbExterior(entry: ShowcaseEntry, glb: GlbDef): Promis
         h.g.rotation.z = target - h.start
       }
     },
-    // un modèle importé n'a pas de fond de boîte identifié : tout s'efface ensemble
     setFade(g: FadeGroup, o: number) {
-      if (g !== 'caseback' && g !== 'case') return
-      for (const m of meshes) {
-        m.visible = o > 0.01
-        for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
-          mat.opacity = ((mat.userData.baseOpacity as number) ?? 1) * o
-          mat.transparent = o < 0.999 || !!mat.userData.baseTransparent
-          mat.depthWrite = o >= 0.999
-        }
-      }
+      if (g === 'caseback' || g === 'case') fader.set(o)
     },
+    warmup: () => fader.warmup(),
     dispose() {
       scene.traverse((o) => {
         const m = o as THREE.Mesh
         if (m.isMesh) m.geometry.dispose()
       })
+      fader.dispose()
     },
   }
 }

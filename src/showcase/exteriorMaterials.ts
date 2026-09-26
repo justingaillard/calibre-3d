@@ -172,9 +172,10 @@ export const X = {
           return new THREE.MeshPhysicalMaterial({ ...base, metalness: 0.5, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.08 })
       }
     }),
-  // encre posée sur une surface : décalage de profondeur pour ne jamais « se battre » avec elle
+  // encre posée sur une surface : décalage de profondeur pour ne jamais « se battre » avec elle ;
+  // face avant seulement (vue de dos pendant la transition, l'impression ne doit pas transparaître)
   ink: (color: string) =>
-    cached(`ink-${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.55, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
+    cached(`ink-${color}`, () => new THREE.MeshStandardMaterial({ color, roughness: 0.55, transparent: true, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
   leather: (color: string, kind: 'leather' | 'alligator') =>
     cached(`lea-${color}-${kind}`, () => {
       const map = kind === 'alligator' ? (croco ??= leatherNormal(512, 9, 0.9, true)) : (leather ??= leatherNormal(512, 42, 0.3))

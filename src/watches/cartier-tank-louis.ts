@@ -1,12 +1,14 @@
-import { deriveWatch } from '../engine/derive'
-import generic from './generic-2824'
+import { defineWatch } from '../engine/types'
 
 /**
- * Cartier Tank Louis Cartier — calibre manuel 1917 MC (reconstitution provisoire).
- * Mouvement à remontage manuel : pas de masse oscillante ni d'inverseur, on remonte
- * par la couronne. Deux aiguilles seulement, comme sur le modèle.
+ * Cartier Tank Louis Cartier — calibre 1917 MC.
+ * Petit calibre de forme (tonneau 12,9 × 16,4 mm, 2,9 mm d'épaisseur) à remontage
+ * manuel, conçu à l'origine pour des montres de dame : 21 600 alt/h, 38 h de réserve,
+ * 19 rubis, amortisseur Incabloc, raquette de réglage ; heures et minutes seulement.
+ * Implantation reconstituée : barillet à 12 h, rouage sur la gauche, balancier en bas,
+ * tige à 3 h (recherchée par ordinateur sous les mêmes règles que les tests).
  */
-export default deriveWatch(generic, {
+export default defineWatch({
   id: 'cartier-tank-louis',
   model: {
     name: 'Tank Louis Cartier',
@@ -14,7 +16,7 @@ export default deriveWatch(generic, {
     family: 'dress-rect',
     year: 1922,
     description:
-      "Montre habillée rectangulaire, dessinée d'après la silhouette d'un char vu du dessus. Beaucoup de Tank sont à quartz ; celle-ci est mécanique à remontage manuel : aucun rotor, on remonte chaque jour par la couronne.",
+      "Montre habillée rectangulaire, dessinée d'après la silhouette d'un char vu du dessus. Celle-ci est mécanique à remontage manuel : un petit calibre de forme, sans masse oscillante, qu'on remonte chaque jour par la couronne.",
   },
   caliber: {
     name: 'Calibre 1917 MC',
@@ -22,19 +24,11 @@ export default deriveWatch(generic, {
     regulation: 'ancre-suisse',
     vph: 21600,
     powerReserveH: 38,
-    jewels: 20,
-    diameterMm: 20,
+    jewels: 19,
+    diameterMm: 16.4,
+    sizeMm: [12.9, 16.4],
     heightMm: 2.9,
-    year: 2017,
   },
-  removeArbors: ['rotor', 'reverser', 'reverser-out', 'reduction'],
-  removeLinks: ['m-ratchet-reduction', 'm-rotor-reverser', 'm-reverser-reduction'],
-  removeBridges: ['auto-bridge'],
-  // 3 Hz : la roue de secondes doit démultiplier 12 fois (84/7) au lieu de 16 (112/7)
-  components: { 'fourth.wheel': { teeth: 84 } },
-  linkModules: { 'm-fourth-escape': 0.0981 },
-  hands: { hours: generic.hands.hours, minutes: generic.hands.minutes },
-  dial: { ...generic.dial, color: 'white-enamel' },
   exterior: {
     case: { shape: 'rect', width: 25.5, height: 33.7, thickness: 6.6, metal: 'yellow-gold', lugWidth: 20 },
     bezel: { kind: 'none' },
@@ -42,11 +36,282 @@ export default deriveWatch(generic, {
     hands: { style: 'sword', color: 'blued', seconds: 'none' },
     strap: { kind: 'alligator', color: '#3a2415' },
     crown: 'onion',
-    movementScale: 20 / 25.6,
+  },
+  regulator: {
+    type: 'swiss-lever',
+    escapeArbor: 'escape',
+    escapeTeeth: 15,
+    escapeRadius: 1.45,
+    liftAngleDeg: 50,
+    amplitudeFullDeg: 290,
+    amplitudeLowDeg: 175,
+    balanceAt: [0.3157, -4.8777],
+    balanceRadius: 3.0,
+    hairspringTurns: 12,
+    level: { escape: [0.35, 0.45], balance: [1.0, 1.16], roller: [0.3, 0.5] },
+  },
+  plate: { level: [-0.75, 0], shape: { kind: 'tonneau', width: 12.9, length: 16.4 } },
+  arbors: [
+    {
+      id: 'barrel',
+      subassembly: 'energie',
+      info: {
+        fr: 'Barillet',
+        tech: 'Tambour de barillet',
+        role: 'Il contient le ressort moteur et occupe tout le haut du calibre. Il fait un tour toutes les 6 heures : 38 heures de réserve, un peu plus de six tours.',
+        material: 'Laiton, denture taillée',
+        approximate: 'Denture plausible, non publiée',
+      },
+      place: { from: 'center', link: 'm-barrel-center', angleDeg: 90 },
+      span: [0.2, 1.2],
+      components: [{ id: 'drum', kind: 'barrel', teeth: 72, level: [0.2, 0.34], drumLevel: [0.2, 1.15] }],
+    },
+    {
+      id: 'barrel-arbor',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Arbre de barillet et roue de rochet',
+        tech: 'Rochet',
+        role: "L'arbre accroche le centre du ressort. La roue de rochet reçoit le remontage par la couronne ; le cliquet l'empêche de revenir en arrière.",
+        material: 'Acier, rochet colimaçonné',
+      },
+      place: { coaxial: 'barrel' },
+      span: [-0.3, 1.8],
+      components: [{ id: 'ratchet', kind: 'ratchet', teeth: 60, level: [1.6, 1.75] }],
+    },
+    {
+      id: 'center',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de centre',
+        tech: 'Grande moyenne',
+        role: "Premier mobile du rouage, entraîné par le barillet. Elle fait un tour par heure et porte, côté cadran, la chaussée de l'aiguille des minutes.",
+        material: 'Laiton doré, pignon acier',
+      },
+      place: { at: [0, 0] },
+      span: [-1.0, 0.6],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 12, level: [0.2, 0.34] },
+        { id: 'wheel', kind: 'wheel', teeth: 64, level: [0.06, 0.14], crossings: 4 },
+      ],
+    },
+    {
+      id: 'third',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue moyenne',
+        tech: 'Troisième roue',
+        role: 'Mobile intermédiaire entre la roue de centre (1 tour/h) et la roue de secondes.',
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { from: 'center', link: 'm-center-third', angleDeg: -147 },
+      span: [0, 1.2],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 8, level: [0.06, 0.14] },
+        { id: 'wheel', kind: 'wheel', teeth: 60, level: [0.5, 0.58], crossings: 4 },
+      ],
+    },
+    {
+      id: 'fourth',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de secondes',
+        tech: 'Quatrième roue',
+        role: "Elle fait un tour par minute, mais aucune trotteuse ne l'affiche : la Tank n'a que les heures et les minutes. Elle peut donc être placée hors du centre.",
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { from: 'third', link: 'm-third-fourth', angleDeg: -136.5 },
+      span: [0, 1.2],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 8, level: [0.5, 0.58] },
+        { id: 'wheel', kind: 'wheel', teeth: 84, level: [0.7, 0.78], crossings: 5 },
+      ],
+    },
+    {
+      id: 'escape',
+      subassembly: 'echappement',
+      jeweled: true,
+      info: {
+        fr: "Roue d'échappement",
+        tech: 'Roue à dents en massue (ancre suisse)',
+        role: "Dernière roue du rouage : ses 15 dents sont libérées une à une par l'ancre, 3 fois par seconde de chaque côté.",
+        material: 'Acier trempé poli',
+      },
+      place: { from: 'fourth', link: 'm-fourth-escape', angleDeg: -79.5 },
+      span: [0, 1.2],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 7, level: [0.7, 0.78] },
+        { id: 'wheel', kind: 'escape-wheel', level: [0.35, 0.45] },
+      ],
+    },
+    {
+      id: 'cannon',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Chaussée',
+        tech: 'Pignon de chaussée',
+        role: "Montée à friction sur l'axe de la roue de centre : elle tourne avec lui en marche, mais glisse à la mise à l'heure. Elle porte l'aiguille des minutes.",
+        material: 'Acier',
+      },
+      place: { coaxial: 'center' },
+      span: [-1.75, -0.8],
+      components: [{ id: 'pinion', kind: 'cannon', leaves: 10, level: [-0.95, -0.85], tube: [-1.75, -0.8] }],
+    },
+    {
+      id: 'minute',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue de minuterie',
+        tech: 'Renvoi de minuterie',
+        role: 'Réduit la rotation de la chaussée pour entraîner la roue des heures : 30/10 × 32/8 = 12.',
+        material: 'Laiton',
+      },
+      place: { from: 'cannon', link: 'm-cannon-minute', angleDeg: 225 },
+      span: [-1.12, -0.8],
+      components: [
+        { id: 'wheel', kind: 'wheel', teeth: 30, level: [-0.95, -0.87], crossings: 0, material: 'brass' },
+        { id: 'pinion', kind: 'pinion', leaves: 8, level: [-1.1, -1.0] },
+      ],
+    },
+    {
+      id: 'hour',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue des heures',
+        tech: 'Roue à canon',
+        role: "Tourne librement autour de la chaussée et fait un tour en 12 heures. Son canon porte l'aiguille des heures.",
+        material: 'Laiton',
+      },
+      place: { coaxial: 'center' },
+      span: [-1.62, -1.02],
+      components: [{ id: 'wheel', kind: 'hour-wheel', teeth: 32, level: [-1.1, -1.02], tube: [-1.62, -1.02] }],
+    },
+    {
+      id: 'crown-wheel',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Roue de couronne',
+        tech: 'Roue de couronne',
+        role: 'Transmet la rotation de la tige de remontoir (par une denture en contrate) à la roue de rochet.',
+        material: 'Acier colimaçonné',
+      },
+      place: { from: 'barrel-arbor', link: 'm-ratchet-crown', angleDeg: -62.6 },
+      span: [1.55, 1.8],
+      components: [{ id: 'wheel', kind: 'crown-wheel', teeth: 24, level: [1.6, 1.75] }],
+    },
+  ],
+  links: [
+    { id: 'm-barrel-center', kind: 'mesh', a: 'barrel.drum', b: 'center.pinion', module: 0.08 },
+    { id: 'm-center-third', kind: 'mesh', a: 'center.wheel', b: 'third.pinion', module: 0.07 },
+    { id: 'm-third-fourth', kind: 'mesh', a: 'third.wheel', b: 'fourth.pinion', module: 0.065 },
+    { id: 'm-fourth-escape', kind: 'mesh', a: 'fourth.wheel', b: 'escape.pinion', module: 0.05 },
+    { id: 'f-center-cannon', kind: 'friction', a: 'center.wheel', b: 'cannon.pinion' },
+    { id: 'm-cannon-minute', kind: 'mesh', a: 'cannon.pinion', b: 'minute.wheel', module: 0.08 },
+    { id: 'm-minute-hour', kind: 'mesh', a: 'minute.pinion', b: 'hour.wheel', module: 'fit' },
+    { id: 'm-ratchet-crown', kind: 'mesh', a: 'barrel-arbor.ratchet', b: 'crown-wheel.wheel', module: 0.07 },
+  ],
+  hands: {
+    hours: { arbor: 'hour', style: 'dauphine', length: 4.8, level: -1.6 },
+    minutes: { arbor: 'cannon', style: 'dauphine', length: 7.2, level: -1.7 },
+  },
+  dial: { level: -1.45, radius: 10.6, rect: [16.8, 21.2], color: 'white-enamel' },
+  bridges: [
+    {
+      id: 'balance-cock',
+      kind: 'cock',
+      info: {
+        fr: 'Coq de balancier',
+        tech: 'Coq',
+        role: "Pont en porte-à-faux, fixé d'un seul côté, qui tient le pivot supérieur du balancier, son amortisseur Incabloc et la raquette de réglage.",
+        material: 'Maillechort',
+      },
+      holds: ['@balance'],
+      feet: [[4.4, -2.8]],
+      screws: [[4.4, -2.8]],
+      level: [1.35, 1.75],
+      width: 1.9,
+      finish: 'cotes',
+    },
+    {
+      id: 'train-bridge',
+      info: {
+        fr: 'Pont de rouage',
+        tech: 'Pont de finissage',
+        role: 'Tient les pivots supérieurs des roues moyenne, de secondes et d’échappement, alignées sur le côté gauche du calibre.',
+        material: 'Maillechort',
+      },
+      holds: ['third', 'fourth', 'escape'],
+      feet: [
+        [-5.6, -0.2],
+        [3.0, -1.6],
+      ],
+      screws: [
+        [-5.3, -0.3],
+        [2.8, -1.5],
+      ],
+      level: [1.2, 1.55],
+      width: 1.6,
+      avoid: [
+        { at: '@balance', radius: 3.3 },
+        { at: '@cock-foot', radius: 1.3 },
+      ],
+      finish: 'cotes',
+    },
+    {
+      id: 'barrel-bridge',
+      info: {
+        fr: 'Pont de barillet',
+        role: 'Couvre le barillet dans tout le haut du calibre et porte la roue de rochet et la roue de couronne.',
+        material: 'Maillechort',
+      },
+      holds: ['barrel-arbor', 'crown-wheel'],
+      pads: [{ at: 'barrel-arbor', radius: 3.15 }],
+      feet: [
+        [-3.4, 5.3],
+        [3.4, 5.3],
+        [0, 7.05],
+      ],
+      screws: [
+        [-3.2, 5.1],
+        [3.2, 5.1],
+        [0, 6.75],
+      ],
+      level: [1.2, 1.55],
+      width: 2.0,
+      avoid: [
+        { at: 'train-bridge', radius: 0.12 },
+        { at: [1.73, 0], radius: 0.55 },
+      ],
+      finish: 'cotes',
+    },
+    {
+      id: 'pallet-bridge',
+      info: {
+        fr: "Pont d'ancre",
+        role: "Petit pont qui tient le pivot supérieur de l'ancre, sous le balancier.",
+        material: 'Maillechort',
+      },
+      holds: ['@pallet'],
+      feet: [[-2.4, -7.0]],
+      screws: [[-2.4, -7.0]],
+      level: [0.5, 0.65],
+      width: 1.3,
+      finish: 'plain',
+    },
+  ],
+  winding: {
+    stem: { level: 1.25, from: 1.1, to: 7.9 },
+    windingPinionX: 1.73,
   },
   approximations: [
-    "Reconstitution provisoire : mouvement de référence privé de son module automatique, passé à 3 Hz et réduit à l'échelle pour tenir dans la boîte. L'implantation propre du 1917 MC arrive en phase 4.",
-    'Fréquence, nombre de rubis, dimensions et année du 1917 MC : valeurs plausibles à confirmer.',
-    'En phase 4 : module à quartz simplifié en bonus, pour comparer.',
+    'Caractéristiques publiées : calibre de forme 12,9 × 16,4 mm, 2,9 mm, 21 600 alt/h, 38 h, 19 rubis, Incabloc, raquette de réglage ; année d’introduction non confirmée (en série au plus tard en 2021).',
+    "Implantation reconstituée (le plan du calibre n'est pas public) : disposition recherchée par ordinateur sous les mêmes règles que les tests (aucune collision, tout dans la platine), dentures plausibles aux rapports exacts.",
+    'Épaisseurs réparties de façon pédagogique autour des 2,9 mm réels.',
+    'En phase 4b : module à quartz simplifié en bonus, pour comparer.',
   ],
 })
