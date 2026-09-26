@@ -1,0 +1,9 @@
+{
+  // Déploiement Cloudflare (Workers, assets statiques) : `npm run deploy`
+  // Le site est entièrement statique (build Vite dans dist/, routage par #) : aucun code serveur.
+  "name": "calibre",
+  "compatibility_date": "2026-09-25",
+  "assets": {
+    "directory": "./dist"
+  }
+}
