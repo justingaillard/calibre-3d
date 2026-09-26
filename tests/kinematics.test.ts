@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { compileWatch, periodOf } from '../src/engine/compile'
 import { MovementSim } from '../src/engine/movement'
-import { toString } from '../src/engine/rational'
+import { toNumber, toString } from '../src/engine/rational'
+import { withBalance } from '../src/engine/types'
 import { deg, dist, toDeg } from '../src/engine/geom2d'
 import { watches } from '../src/watches'
 import { enLettres } from '../src/engine/fr'
@@ -19,18 +20,27 @@ for (const def of watches) {
       expect(cm.warnings).toEqual([])
     })
 
-    test('fréquence : alternances par heure', () => {
-      // une oscillation = 2 alternances ; la roue avance d'une dent par oscillation
-      const e = cm.escapement
-      expect(2 * 3600 * e.frequencyHz).toBe(def.caliber.vph)
-      expect(e.advancePerOscillation).toBeCloseTo(e.geometry.pitch, 9)
+    test('organe réglant : fréquence et avance', () => {
+      const r = def.regulator
+      const esc = cm.lever ?? cm.coaxial
+      if (esc) {
+        // une oscillation = 2 alternances ; la roue avance d'une dent par oscillation
+        expect(2 * 3600 * esc.frequencyHz).toBe(def.caliber.vph)
+        expect(esc.advancePerOscillation).toBeCloseTo(esc.geometry.pitch, 9)
+      } else if (r.type === 'spring-drive') {
+        expect(toNumber(cm.escapeTurnsPerSecond)).toBe(r.glideHz)
+      } else if (r.type === 'quartz') {
+        // le rotor du moteur tourne en sens horaire
+        expect(toNumber(cm.escapeTurnsPerSecond)).toBeCloseTo((-r.stepsPerSecond * r.stepDeg) / 360, 12)
+      }
     })
 
     test('trotteuse : exactement 1 tour en 60 s', () => {
       if (!def.hands.seconds) return
       expect(toString(periodOf(cm, def.hands.seconds.arbor))).toMatch(/^-?60$/)
-      // sens horaire vu côté cadran = rotation négative autour de +Z
-      expect(cm.byId.get(def.hands.seconds.arbor)!.ratioN).toBeLessThan(0)
+      // sens horaire vu côté cadran = rotation négative autour de +Z (la racine peut tourner dans
+      // les deux sens : roue co-axiale derrière une roue intermédiaire, rotor de moteur à quartz)
+      expect(cm.byId.get(def.hands.seconds.arbor)!.ratioN * toNumber(cm.escapeTurnsPerSecond)).toBeLessThan(0)
     })
 
     test('minutes : exactement 1 tour en 3600 s', () => {
@@ -42,20 +52,32 @@ for (const def of watches) {
     })
 
     test('échappement : chute, levée, aucune interpénétration', () => {
-      const e = cm.escapement
-      const drops = e.dropAngles
-      for (const d of [drops.A, drops.B]) {
-        expect(toDeg(d)).toBeGreaterThan(0.8)
-        expect(toDeg(d)).toBeLessThan(2.5)
+      const r = def.regulator
+      if (cm.lever && r.type === 'swiss-lever') {
+        const e = cm.lever
+        const drops = e.dropAngles
+        for (const d of [drops.A, drops.B]) {
+          expect(toDeg(d)).toBeGreaterThan(0.8)
+          expect(toDeg(d)).toBeLessThan(2.5)
+        }
+        expect(toDeg(e.liftAngle)).toBeCloseTo(r.liftAngleDeg, 3)
+        expect(e.checkPenetration()).toBe(0)
+      } else if (cm.coaxial) {
+        // co-axial : les deux impulsions alternent, sans interpénétration
+        const trace = cm.coaxial.phaseTrace()
+        expect(trace).toContain('impulsion directe')
+        expect(trace).toContain('impulsion indirecte')
+        expect(cm.coaxial.checkPenetration()).toBe(0)
       }
-      expect(toDeg(e.liftAngle)).toBeCloseTo(def.regulator.liftAngleDeg, 3)
-      expect(e.checkPenetration()).toBe(0)
     })
 
-    test('battements : 2 chutes par oscillation', () => {
+    test('battements : 2 chutes par oscillation (1 pas par seconde au quartz, aucun au Spring Drive)', () => {
       const sim = new MovementSim(cm)
-      const evs = sim.events(10, 11, 1000).filter((x) => x.kind === 'drop')
-      expect(evs.length).toBe(def.caliber.vph / 3600)
+      const evs = sim.events(10, 11, 1000)
+      const r = def.regulator
+      if (withBalance(r)) expect(evs.filter((x) => x.kind === 'drop').length).toBe(def.caliber.vph / 3600)
+      else if (r.type === 'quartz') expect(evs.filter((x) => x.kind === 'step').length).toBe(r.stepsPerSecond)
+      else expect(evs.length).toBe(0)
     })
 
     test('aiguilles : 1 h de marche = minutes −360°, heures −30°, trotteuse −60 tours', () => {
@@ -106,7 +128,8 @@ for (const def of watches) {
           else if (d.kind === 'barrel') {
             r = tip(c.module, c.teeth)
             lv = d.drumLevel
-          } else if (d.kind === 'escape-wheel') r = def.regulator.escapeRadius
+          } else if (d.kind === 'escape-wheel' && withBalance(def.regulator)) r = def.regulator.escapeRadius
+          else if (d.kind === 'glide-wheel' || d.kind === 'motor-rotor') r = d.radius
           else continue
           feet.push({ id: c.key, arbor: a.def.id, pos: a.pos as [number, number], r, lv })
         }
@@ -114,8 +137,12 @@ for (const def of watches) {
         feet.push({ id: `${a.def.id}#arbre`, arbor: a.def.id, pos: a.pos as [number, number], r: 0.1, lv: a.def.span })
       }
       const bal = def.regulator
-      feet.push({ id: 'balancier', arbor: '@balance', pos: bal.balanceAt, r: bal.balanceRadius + 0.05, lv: bal.level.balance })
-      feet.push({ id: 'balancier#arbre', arbor: '@balance', pos: bal.balanceAt, r: 0.12, lv: [0, bal.level.balance[1] + 0.5] })
+      if (withBalance(bal)) {
+        feet.push({ id: 'balancier', arbor: '@balance', pos: bal.balanceAt, r: bal.balanceRadius + 0.05, lv: bal.level.balance })
+        feet.push({ id: 'balancier#arbre', arbor: '@balance', pos: bal.balanceAt, r: 0.12, lv: [0, bal.level.balance[1] + 0.5] })
+        // axe de l'ancre (le co-axial le cale lui-même : on vérifie la position retenue)
+        feet.push({ id: 'ancre#arbre', arbor: '@pallet', pos: [...cm.frame.P] as [number, number], r: 0.1, lv: [0, bal.level.escape[1] + 0.3] })
+      }
       const meshed = new Set<string>()
       for (const l of cm.links) {
         meshed.add(`${l.a.split('.')[0]}|${l.b.split('.')[0]}`)
@@ -141,16 +168,28 @@ for (const def of watches) {
         for (const c of a.components) {
           const d = c.def
           const r =
-            d.kind === 'escape-wheel'
+            d.kind === 'escape-wheel' && withBalance(def.regulator)
               ? def.regulator.escapeRadius
-              : d.kind === 'rotor'
+              : d.kind === 'rotor' || d.kind === 'glide-wheel' || d.kind === 'motor-rotor'
                 ? d.radius
                 : d.kind === 'pinion' || d.kind === 'cannon'
                   ? tip(c.module, c.teeth) - 0.45 * c.module
                   : tip(c.module, c.teeth)
           if (!insidePlate(def, a.pos, r, 0.2)) outside.push(c.key)
         }
-      if (!insidePlate(def, def.regulator.balanceAt, def.regulator.balanceRadius, 0.2)) outside.push('balancier')
+      const r = def.regulator
+      if (withBalance(r)) {
+        if (!insidePlate(def, r.balanceAt, r.balanceRadius, 0.2)) outside.push('balancier')
+      } else {
+        // pièces électroniques : bobines, circuit (3,4 × 2,2 mm), quartz, pile
+        if (!insidePlate(def, r.chipAt, 2.0, 0.1)) outside.push('circuit')
+        if (!insidePlate(def, r.quartzAt, 1.7, 0.1)) outside.push('quartz')
+        if (r.type === 'spring-drive') r.coils.forEach((c, i) => !insidePlate(def, c, 1.3, 0.1) && outside.push(`bobine ${i}`))
+        else {
+          if (!insidePlate(def, r.batteryAt, r.batteryRadius, 0.2)) outside.push('pile')
+          if (!insidePlate(def, r.coilAt, 1.7, 0.1)) outside.push('bobine')
+        }
+      }
       expect(outside).toEqual([])
     })
   })
@@ -169,11 +208,19 @@ for (const def of watches) {
     const flow = buildFlow(cm)
     const chains = buildChains(cm, flow)
 
-    test('la marche va du barillet au balancier en passant par l’échappement', () => {
+    test('la marche va de la source d’énergie à l’organe réglant', () => {
       const marche = chains.find((c) => c.id === 'marche')!
-      expect(marche.path[marche.path.length - 1]).toBe('balancier')
-      expect(marche.path).toContain(def.regulator.escapeArbor)
-      expect(marche.path).toContain('ancre')
+      const r = def.regulator
+      expect(marche.path).toContain(r.escapeArbor)
+      if (withBalance(r)) {
+        expect(marche.path[marche.path.length - 1]).toBe('balancier')
+        expect(marche.path).toContain('ancre')
+      } else if (r.type === 'spring-drive') {
+        expect(marche.path.slice(-2)).toEqual(['bobines', 'circuit'])
+      } else {
+        expect(marche.path.slice(0, 3)).toEqual(['pile', 'circuit', 'bobine'])
+        if (def.hands.seconds) expect(marche.path[marche.path.length - 1]).toBe(def.hands.seconds.arbor)
+      }
     })
 
     test('les aiguilles sont alimentées par la chaussée (friction) et la minuterie', () => {
@@ -234,7 +281,9 @@ import { palletFork } from '../src/three/geometry/parts'
 describe('géométrie 3D de l’échappement', () => {
   test('les deux palettes produisent bien un volume', () => {
     const cm = compileWatch(watches.find((w) => w.id === 'generic-2824')!)
-    const f = palletFork(cm.escapement.geometry, cm.def.regulator.level.escape)
+    const r = cm.def.regulator
+    if (r.type !== 'swiss-lever' || !cm.lever) throw new Error('ancre suisse attendue')
+    const f = palletFork(cm.lever.geometry, r.level.escape)
     expect(f.stones.getAttribute('position').count).toBeGreaterThan(20)
     expect(f.body.getAttribute('position').count).toBeGreaterThan(100)
   })

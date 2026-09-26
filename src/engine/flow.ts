@@ -9,10 +9,24 @@
  *  - remontage automatique : rotor → inverseur → (sens unique) → réduction → rochet.
  */
 import type { CompiledMovement } from './compile'
-import type { PartInfo, Subassembly } from './types'
+import { type PartInfo, type RegulatorDef, type Subassembly, withBalance } from './types'
 import { toNumber, mul } from './rational'
 
-export type FlowKind = 'engrenage' | 'friction' | 'sens-unique' | 'ressort' | 'échappement' | 'impulsion' | 'contrate' | 'aiguille'
+export type FlowKind =
+  | 'engrenage'
+  | 'friction'
+  | 'sens-unique'
+  | 'ressort'
+  | 'échappement'
+  | 'impulsion'
+  | 'contrate'
+  | 'aiguille'
+  /** Courant (pile → circuit → bobine ; génératrice → circuit). */
+  | 'électrique'
+  /** Champ magnétique (aimant ↔ bobine). */
+  | 'magnétique'
+  /** Référence de temps (quartz → circuit). */
+  | 'signal'
 
 export interface FlowEdge {
   from: string
@@ -30,7 +44,7 @@ export interface Chain {
   path: string[]
 }
 
-/** Pièces communes à tout mouvement à ancre suisse (non décrites comme « axes »). */
+/** Pièces communes (non décrites comme « axes ») : régulateur, remontoir, cadran… */
 export const COMMON_PARTS: Record<string, { info: PartInfo; subassembly: Subassembly }> = {
   platine: {
     subassembly: 'bati',
@@ -97,6 +111,52 @@ export const COMMON_PARTS: Record<string, { info: PartInfo; subassembly: Subasse
       material: 'Acier poli',
     },
   },
+  // ---- régulateurs électroniques (Spring Drive, quartz)
+  bobines: {
+    subassembly: 'regulation',
+    info: {
+      fr: 'Bobines du régulateur',
+      tech: 'Génératrice et frein électromagnétique',
+      role: "Les aimants de la roue glissante défilent devant les bobines et y induisent un courant : c'est lui qui alimente le circuit, sans aucune pile. En retour, le circuit referme plus ou moins le circuit des bobines : le courant qui y circule freine la roue et la garde à sa vitesse exacte.",
+      material: 'Fil de cuivre émaillé sur noyaux magnétiques',
+    },
+  },
+  circuit: {
+    subassembly: 'regulation',
+    info: {
+      fr: 'Circuit intégré',
+      tech: 'Diviseur de fréquence et commande du moteur',
+      role: "Compte les vibrations du quartz et divise leur fréquence par deux quinze fois de suite (2¹⁵ = 32 768) : il obtient une impulsion par seconde, qu'il envoie à la bobine du moteur.",
+      material: 'Puce de silicium sur circuit imprimé',
+    },
+  },
+  quartz: {
+    subassembly: 'regulation',
+    info: {
+      fr: 'Quartz',
+      tech: 'Résonateur en diapason, 32 768 Hz',
+      role: "Un minuscule diapason taillé dans un cristal de quartz, scellé sous vide dans sa capsule. Sous tension, il vibre 32 768 fois par seconde avec une régularité qu'aucun balancier n'atteint : c'est la référence de temps.",
+      material: 'Quartz synthétique, capsule métallique',
+    },
+  },
+  pile: {
+    subassembly: 'energie',
+    info: {
+      fr: 'Pile',
+      tech: 'Pile bouton à l’oxyde d’argent, 1,55 V',
+      role: "La source d'énergie : elle remplace le ressort de barillet. Elle alimente le circuit et, une fois par seconde, la bobine du moteur ; elle dure plusieurs années.",
+      material: 'Oxyde d’argent et zinc, boîtier acier',
+    },
+  },
+  bobine: {
+    subassembly: 'regulation',
+    info: {
+      fr: 'Bobine du moteur',
+      tech: 'Moteur pas à pas (type Lavet) : bobine et stator',
+      role: "À chaque impulsion du circuit, le courant de la bobine aimante le stator ; le rotor aimanté fait alors un demi-tour et s'arrête, bloqué par la forme du stator jusqu'à l'impulsion suivante, de sens opposé.",
+      material: 'Fil de cuivre émaillé, stator en alliage magnétique doux',
+    },
+  },
   cadran: {
     subassembly: 'affichage',
     info: { fr: 'Cadran', tech: 'Cadran soleillé', role: 'Face visible de la montre. Le soleillage (brossage rayonnant) fait tourner un reflet en éventail quand on incline la montre.', material: 'Laiton argenté, vernis' },
@@ -110,6 +170,44 @@ export const COMMON_PARTS: Record<string, { info: PartInfo; subassembly: Subasse
       material: 'Laiton rhodié, facettes diamantées',
     },
   },
+}
+
+/** Ancre co-axiale (remplace l'ancre suisse dans la fiche). */
+export const COAXIAL_LEVER: PartInfo = {
+  fr: 'Ancre co-axiale',
+  tech: 'Ancre à trois palettes (échappement de George Daniels)',
+  role: "Deux palettes de repos bloquent la grande roue d'échappement ; la troisième, au centre, reçoit l'impulsion de la petite roue co-axiale. L'ancre ne transmet donc qu'une alternance sur deux : l'autre fois, la grande roue pousse directement le plateau du balancier. Les dents poussent au lieu de frotter : presque pas de frottement, donc très peu besoin d'huile.",
+  material: 'Acier, palettes en rubis synthétique',
+}
+
+/** Circuit du Spring Drive (le texte générique décrit celui d'une montre à quartz). */
+export const SPRING_DRIVE_CIRCUIT: PartInfo = {
+  fr: 'Circuit intégré',
+  tech: 'Tri-synchro : comparateur de vitesse',
+  role: "Alimenté par le courant des bobines, il compare 32 768 fois par seconde la vitesse de la roue glissante à la référence du quartz, puis dose le freinage électromagnétique. Le mouvement reste entièrement mû par le ressort : le circuit ne fait que freiner.",
+  material: 'Circuit intégré basse consommation',
+}
+
+/** Fiches du balancier et du spiral selon leur construction. */
+export function regulatorInfo(reg: RegulatorDef): { balancier?: PartInfo; spiral?: PartInfo } {
+  if (!withBalance(reg)) return {}
+  const out: { balancier?: PartInfo; spiral?: PartInfo } = {}
+  if (reg.inertiaNuts)
+    out.balancier = {
+      ...COMMON_PARTS.balancier.info,
+      tech: `Balancier à inertie variable (${reg.inertiaNuts} écrous)`,
+      role: "Le cœur de la montre : il oscille à fréquence fixe. Pas de raquette : l'horloger règle la marche en tournant les écrous vissés dans la serge, qui déplacent un peu de masse vers l'axe ou vers l'extérieur. Le spiral garde toute sa longueur : la marche est plus stable.",
+    }
+  if (reg.hairspring === 'parachrom')
+    out.spiral = { ...COMMON_PARTS.spiral.info, tech: 'Spiral Parachrom', material: 'Alliage paramagnétique niobium-zirconium (bleu, oxydé)' }
+  else if (reg.hairspring === 'silicium')
+    out.spiral = {
+      ...COMMON_PARTS.spiral.info,
+      tech: 'Spiral en silicium',
+      role: "Ramène le balancier vers sa position d'équilibre ; avec l'inertie du balancier, c'est lui qui fixe la période. Gravé dans une plaquette de silicium : insensible au magnétisme, léger, et d'une forme calculée pour « respirer » de façon concentrique.",
+      material: 'Silicium monocristallin oxydé',
+    }
+  return out
 }
 
 export function buildFlow(cm: CompiledMovement): FlowEdge[] {
@@ -144,9 +242,26 @@ export function buildFlow(cm: CompiledMovement): FlowEdge[] {
   const crown = byKind('crown-wheel')
   const rotor = byKind('rotor')
 
+  const reg = cm.def.regulator
+  const esc = reg.escapeArbor
   if (barrel) bfs(barrel, new Set())
-  const esc = cm.def.regulator.escapeArbor
-  edges.push({ from: esc, to: 'ancre', kind: 'échappement' }, { from: 'ancre', to: 'balancier', kind: 'impulsion' }, { from: 'balancier', to: 'spiral', kind: 'ressort' })
+  if (withBalance(reg)) {
+    edges.push({ from: esc, to: 'ancre', kind: 'échappement' }, { from: 'ancre', to: 'balancier', kind: 'impulsion' })
+    // co-axial : une alternance sur deux, la grande roue pousse directement le plateau
+    if (reg.type === 'co-axial') edges.push({ from: esc, to: 'balancier', kind: 'impulsion' })
+    edges.push({ from: 'balancier', to: 'spiral', kind: 'ressort' })
+  } else if (reg.type === 'spring-drive') {
+    edges.push({ from: esc, to: 'bobines', kind: 'magnétique' }, { from: 'bobines', to: 'circuit', kind: 'électrique' }, { from: 'quartz', to: 'circuit', kind: 'signal' })
+  } else {
+    // quartz : la pile alimente le circuit, qui commande le moteur ; le rotor du moteur mène le rouage
+    edges.push(
+      { from: 'pile', to: 'circuit', kind: 'électrique' },
+      { from: 'quartz', to: 'circuit', kind: 'signal' },
+      { from: 'circuit', to: 'bobine', kind: 'électrique' },
+      { from: 'bobine', to: esc, kind: 'magnétique' },
+    )
+    bfs(esc, new Set())
+  }
   for (const h of Object.values(cm.def.hands)) if (h) edges.push({ from: h.arbor, to: 'aiguilles', kind: 'aiguille' })
 
   const stop = new Set(ratchet ? [ratchet] : [])
@@ -189,27 +304,39 @@ export function buildChains(cm: CompiledMovement, flow: FlowEdge[]): Chain[] {
   const byKind = (k: string) => cm.arbors.find((a) => a.components.some((c) => c.def.kind === k))?.def.id
   const chains: Chain[] = []
   const barrel = byKind('barrel')
-  const esc = cm.def.regulator.escapeArbor
+  const reg = cm.def.regulator
+  const esc = reg.escapeArbor
+  /** Branche du flux (engrenages seulement) qui mène de `from` à `to`. */
+  const route = (from: string, to: string, seen = new Set<string>()): string[] | null => {
+    if (from === to) return [from]
+    seen.add(from)
+    for (const e of flow.filter((f) => f.from === from && f.kind === 'engrenage' && !seen.has(f.to))) {
+      const rest = route(e.to, to, seen)
+      if (rest) return [from, ...rest]
+    }
+    return null
+  }
   if (barrel) {
-    // rouage : on suit la branche qui mène à l'échappement
-    const toEsc = (id: string): string[] | null => {
-      if (id === esc) return [id]
-      for (const e of flow.filter((f) => f.from === id && f.kind === 'engrenage')) {
-        const rest = toEsc(e.to)
-        if (rest) return [id, ...rest]
-      }
-      return null
+    // rouage : on suit la branche qui mène à l'organe réglant
+    const going = route(barrel, esc)
+    if (going) {
+      if (withBalance(reg)) chains.push({ id: 'marche', title: 'Marche', subtitle: 'Du ressort au balancier', path: [...going, 'ancre', 'balancier'] })
+      else chains.push({ id: 'marche', title: 'Marche', subtitle: 'Du ressort à la roue glissante', path: [...going, 'bobines', 'circuit'] })
     }
-    const going = toEsc(barrel)
-    if (going) chains.push({ id: 'marche', title: 'Marche', subtitle: 'Du ressort au balancier', path: [...going, 'ancre', 'balancier'] })
-    const cannon = flow.find((e) => e.kind === 'friction')
-    if (cannon) {
-      const motion = walk(cannon.to, (id) => id === 'aiguilles')
-      const hourArbor = cm.def.hands.hours.arbor
-      const path = [cannon.from, ...motion.filter((x) => x !== 'aiguilles')]
-      if (!path.includes(hourArbor)) path.push(hourArbor)
-      chains.push({ id: 'affichage', title: 'Affichage', subtitle: 'Du rouage aux aiguilles', path: [...path, 'aiguilles'] })
-    }
+  } else if (reg.type === 'quartz') {
+    const secondsArbor = cm.def.hands.seconds?.arbor ?? cm.def.hands.minutes.arbor
+    const going = route(esc, secondsArbor) ?? [esc]
+    chains.push({ id: 'marche', title: 'Marche', subtitle: 'De la pile à la trotteuse', path: ['pile', 'circuit', 'bobine', ...going] })
+  }
+  if (reg.type === 'co-axial') chains.push({ id: 'directe', title: 'Impulsion directe', subtitle: 'La grande roue pousse le balancier', path: [esc, 'balancier'] })
+  if (!withBalance(reg)) chains.push({ id: 'reference', title: 'Référence', subtitle: 'Le quartz cadence le circuit', path: ['quartz', 'circuit'] })
+  const cannon = flow.find((e) => e.kind === 'friction')
+  if (cannon) {
+    const motion = walk(cannon.to, (id) => id === 'aiguilles')
+    const hourArbor = cm.def.hands.hours.arbor
+    const path = [cannon.from, ...motion.filter((x) => x !== 'aiguilles')]
+    if (!path.includes(hourArbor)) path.push(hourArbor)
+    chains.push({ id: 'affichage', title: 'Affichage', subtitle: 'Du rouage aux aiguilles', path: [...path, 'aiguilles'] })
   }
   const ratchet = byKind('ratchet')
   const crown = byKind('crown-wheel')
@@ -258,8 +385,11 @@ export function partSheet(cm: CompiledMovement, flow: FlowEdge[], id: string, in
   let speed: string | undefined
   if (a) {
     for (const c of a.components) {
-      if (c.def.kind === 'escape-wheel') teeth.push({ label: 'Dents en massue', count: cm.def.regulator.escapeTeeth })
-      else if (c.teeth > 0) teeth.push({ label: COMPONENT_LABEL[c.def.kind] ?? c.def.kind, count: c.teeth, module: c.module || undefined })
+      if (c.def.kind === 'escape-wheel') {
+        const r = cm.def.regulator
+        if (r.type === 'co-axial') teeth.push({ label: 'Grande roue', count: r.escapeTeeth }, { label: 'Petite roue co-axiale', count: r.escapeTeeth })
+        else if (r.type === 'swiss-lever') teeth.push({ label: 'Dents en massue', count: r.escapeTeeth })
+      } else if (c.teeth > 0) teeth.push({ label: COMPONENT_LABEL[c.def.kind] ?? c.def.kind, count: c.teeth, module: c.module || undefined })
     }
     if (a.root === 'escapement') {
       const tps = Math.abs(toNumber(mul(a.ratio, cm.escapeTurnsPerSecond)))
@@ -271,8 +401,12 @@ export function partSheet(cm: CompiledMovement, flow: FlowEdge[], id: string, in
     speed = `${hz.toLocaleString('fr-FR')} oscillations/s · ${cm.def.caliber.vph.toLocaleString('fr-FR')} alternances/h`
   } else if (id === 'ancre') {
     speed = `Bascule ${(cm.def.caliber.vph / 3600).toLocaleString('fr-FR')} fois par seconde`
-  } else if (id === 'spiral') {
+  } else if (id === 'spiral' && withBalance(cm.def.regulator)) {
     speed = `${cm.def.regulator.hairspringTurns} spires`
+  } else if (id === 'quartz' && !withBalance(cm.def.regulator)) {
+    speed = `${cm.def.regulator.quartzHz.toLocaleString('fr-FR')} vibrations/s`
+  } else if (id === 'bobine' && cm.def.regulator.type === 'quartz') {
+    speed = `${cm.def.regulator.stepsPerSecond.toLocaleString('fr-FR')} impulsion${cm.def.regulator.stepsPerSecond > 1 ? 's' : ''}/s`
   }
   return {
     id,

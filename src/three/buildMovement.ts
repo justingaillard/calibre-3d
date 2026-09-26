@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import type { CompiledMovement } from '../engine/compile'
 import type { MovementState } from '../engine/movement'
-import type { PartInfo, Subassembly, WatchDefinition } from '../engine/types'
+import { type PartInfo, type Subassembly, type WatchDefinition, withBalance } from '../engine/types'
 import { type MaterialSet, type Quality, CIRCULAR_UV_RADIUS, getMaterials } from './materials'
 import { dialPrint } from './dialPrint'
 import { enLettres } from '../engine/fr'
@@ -14,9 +14,9 @@ import { plateOutline } from '../engine/plate'
 import { escapeBlank, pinionOutline, ratchetOutline, wheelBlank, wheelOutline } from './geometry/gears'
 import { buildBridges } from './geometry/bridges'
 import * as P from './geometry/parts'
-import { circle, extrude, lathe, merge, roundedRect, simplify, toShapes } from './geometry/shapes'
+import { type Poly, circle, extrude, lathe, merge, roundedRect, simplify, toShapes } from './geometry/shapes'
 import { engravingTexture } from './textures'
-import { COMMON_PARTS, buildChains, buildFlow, type Chain, type FlowEdge } from '../engine/flow'
+import { COAXIAL_LEVER, COMMON_PARTS, SPRING_DRIVE_CIRCUIT, buildChains, buildFlow, regulatorInfo, type Chain, type FlowEdge } from '../engine/flow'
 import { type Look, applyLook } from './appearance'
 import { buildFlowArrows } from './flowArrows'
 
@@ -188,21 +188,50 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
           break
         }
         case 'escape-wheel': {
-          const eg = cm.escapement.geometry
-          // Chronergy : roue ajourée (moins d'inertie), en nickel-phosphore
-          const blank = escapeBlank(eg.tooth, def.regulator.escapeTeeth, eg.rootRadius, 0.08, def.regulator.variant === 'chronergy')
-          obj = mesh(extrude(toShapes([blank.outline], blank.holes), d.level[0], d.level[1], { bevel: 0.012 }), [M.steelSatin, M.steelPolished], g)
+          const r = def.regulator
+          if (cm.coaxial) {
+            // co-axial : grande roue et petite roue co-axiale sur le même axe
+            const w = P.coAxialWheels(cm.coaxial.geometry, d.level)
+            obj = mesh(w.large, [M.steelSatin, M.steelPolished], g)
+            const upper = mesh(w.small, [M.steelSatin, M.steelPolished], g)
+            upper.rotation.z = c.offset
+            mesh(w.hub, M.steelPolished, g)
+          } else if (cm.lever && r.type === 'swiss-lever') {
+            const eg = cm.lever.geometry
+            // Chronergy : roue ajourée (moins d'inertie), en nickel-phosphore
+            const blank = escapeBlank(eg.tooth, r.escapeTeeth, eg.rootRadius, 0.08, r.variant === 'chronergy' || r.variant === 'silicium')
+            // silicium : pièce gravée (flancs vifs, reflets irisés)
+            const si = r.variant === 'silicium'
+            obj = mesh(extrude(toShapes([blank.outline], blank.holes), d.level[0], d.level[1], { bevel: si ? 0.004 : 0.012 }), si ? [M.silicon, M.silicon] : [M.steelSatin, M.steelPolished], g)
+          }
+          break
+        }
+        case 'glide-wheel': {
+          // Spring Drive : rotor aimanté de la génératrice (bras fins en acier, aimants en couronne)
+          obj = mesh(P.balanceGeometry(d.radius, d.level[1] - 0.12, d.level[1], 6), M.steelPolished, g)
+          mesh(extrude(toShapes([circle(0, 0, d.radius * 0.62, 64)], [circle(0, 0, d.radius * 0.3, 48)]), d.level[0], d.level[1] - 0.12, { bevel: 0.02 }), M.magnet, g)
+          break
+        }
+        case 'motor-rotor': {
+          // quartz : petit aimant cylindrique (bipolaire) sur son pignon
+          obj = mesh(extrude(toShapes([circle(0, 0, d.radius, 48)], [circle(0, 0, 0.1, 16)]), d.level[0], d.level[1], { bevel: 0.03 }), M.magnet, g)
           break
         }
         case 'rotor': {
           const rg = P.rotorGeometry(d.radius, d.level)
-          obj = mesh(rg.plate, [M.rotor, M.rhodiumPolished], g)
-          mesh(rg.rim, [M.rhodiumPolished, M.rhodiumPolished], g)
+          // masse en or massif (micro-rotor) ou en métal lourd rhodié
+          const gold = d.material === 'gold'
+          obj = mesh(rg.plate, gold ? [M.gold, M.gold] : [M.rotor, M.rhodiumPolished], g)
+          mesh(rg.rim, gold ? [M.gold, M.gold] : [M.rhodiumPolished, M.rhodiumPolished], g)
+          // gravure proportionnée à la masse (un micro-rotor n'a de place que pour une ligne)
+          const k = d.radius / 13.5
           const eng = engravingTexture(
-            [
-              { text: `${enLettres(def.caliber.jewels).toUpperCase()} RUBIS`, radius: 8.4, size: 0.95, startDeg: 0 },
-              { text: 'AUTOMATIQUE', radius: 6.6, size: 0.7, startDeg: 0 },
-            ],
+            k > 0.6
+              ? [
+                  { text: `${enLettres(def.caliber.jewels).toUpperCase()} RUBIS`, radius: 8.4 * k, size: 0.95 * k, startDeg: 0 },
+                  { text: 'AUTOMATIQUE', radius: 6.6 * k, size: 0.7 * k, startDeg: 0 },
+                ]
+              : [{ text: `${enLettres(def.caliber.jewels).toUpperCase()} RUBIS`, radius: 0.66 * d.radius, size: 0.1 * d.radius, startDeg: 0 }],
             d.radius,
           )
           const decal = new THREE.Mesh(new THREE.PlaneGeometry(2 * d.radius, 2 * d.radius), M.engravingGold.clone())
@@ -250,92 +279,231 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     arborGroups.push({ g, index: a.index })
   }
 
-  // ------------------------------------------------------------ échappement & régulateur
-  const eg = cm.escapement.geometry
+  // ------------------------------------------------------------ régulateur
   const reg = def.regulator
-  const { P: pPos, B: bPos, gamma } = cm.frame
-  const palletGroup = new THREE.Group()
-  palletGroup.position.set(pPos[0], pPos[1], 0)
-  root.add(palletGroup)
-  const fork = P.palletFork(eg, reg.level.escape)
-  const forkBody = mesh(fork.body, [M.steelSatin, M.steelPolished], palletGroup)
-  const stones = mesh(fork.stones, M.ruby, palletGroup)
-  const palletStaff = mesh(P.staffGeometry(0, 1.3, 0.075), M.steelPolished, palletGroup)
-  register('ancre', null, null, forkBody, stones, palletStaff)
-  attachToBridge('@pallet', addJewel(pPos[0], pPos[1], holderTop.get('@pallet') ?? 1.75))
-  // goupilles de limitation (butées)
-  const frameRot = (x: number, y: number): [number, number] => [Math.cos(gamma) * x - Math.sin(gamma) * y, Math.sin(gamma) * x + Math.cos(gamma) * y]
-  for (const side of [1, -1]) {
-    const psi = side * eg.bankingRad
-    const along = 1.35
-    const off = 0.14 + 0.07
-    const lx = -Math.sin(psi) * along + side * -Math.cos(psi) * off
-    const ly = Math.cos(psi) * along + side * -Math.sin(psi) * off
-    const [wx, wy] = frameRot(lx, ly)
-    const pin = mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.25, 16).rotateX(Math.PI / 2).translate(0, 0, 0.62), M.steelPolished)
-    pin.position.set(pPos[0] + wx, pPos[1] + wy, 0)
-    register('ancre', null, null, pin)
+  const { E: ePos, P: pPos, B: bPos, gamma } = cm.frame
+  /** Mise à jour des pièces du régulateur à chaque image. */
+  let updateRegulator: (s: MovementState) => void = () => {}
+  /** Points de cadrage « échappement » / « balancier » et pièces qui les portent en vue éclatée. */
+  let escFocus: [number, number, number]
+  let balFocus: [number, number, number]
+  let escPart = 'ancre'
+  let balPart = 'balancier'
+  if (withBalance(reg)) {
+    // ---- balancier-spiral (ancre suisse et co-axial)
+    const lever = cm.lever?.geometry
+    const coax = cm.coaxial?.geometry
+    const pinRadius = lever?.pinRadius ?? coax!.pinRadius
+    const balanceGroup = new THREE.Group()
+    balanceGroup.position.set(bPos[0], bPos[1], 0)
+    root.add(balanceGroup)
+    const balWheel = mesh(P.balanceGeometry(reg.balanceRadius, reg.level.balance[0], reg.level.balance[1], reg.balanceArms ?? 3), M.glucydur, balanceGroup)
+    // balancier à inertie variable : écrous d'or vissés dans la serge (pas de raquette)
+    const nuts: THREE.Object3D[] = []
+    for (let i = 0; i < (reg.inertiaNuts ?? 0); i++) {
+      const a = Math.PI / 4 + (i / (reg.inertiaNuts ?? 1)) * TAU
+      const rimW = Math.max(0.36, reg.balanceRadius * 0.085)
+      const r = reg.balanceRadius - rimW - 0.2
+      const nut = mesh(P.inertiaNutGeometry(reg.level.balance[0] + 0.01, reg.level.balance[1] - 0.01), M.gold, balanceGroup)
+      nut.position.set(r * Math.cos(a), r * Math.sin(a), 0)
+      nut.rotation.z = a
+      nuts.push(nut)
+    }
+    const roller = mesh(coax ? P.slimRollerGeometry(pinRadius, reg.level.roller) : P.rollerGeometry(pinRadius, reg.level.roller), M.steelSatin, balanceGroup)
+    const pin = mesh(P.impulsePinGeometry(pinRadius, reg.level.roller), M.ruby, balanceGroup)
+    const rollerParts: THREE.Object3D[] = [roller, pin]
+    if (coax) {
+      // l'ellipse regarde l'ancre (hors de l'axe roue–balancier) au point mort
+      roller.rotation.z = pin.rotation.z = coax.pinAngle + Math.PI / 2
+      // plateau d'impulsion : sa pierre reçoit directement les dents de la grande roue
+      const ir = P.coAxialRoller(coax, reg.level.escape)
+      rollerParts.push(mesh(ir.disc, M.steelSatin, balanceGroup), mesh(ir.stone, M.ruby, balanceGroup))
+    }
+    const cockTop = holderTop.get('@balance') ?? 2.95
+    // support du balancier : coq (un pied) ou pont traversant (deux pieds)
+    const cockDef = def.bridges.find((b) => b.holds.includes('@balance'))
+    const cockBottom = cockDef?.level[0] ?? 2.45
+    const balStaff = mesh(P.staffGeometry(0.2, cockTop + 0.05, 0.1), M.steelPolished, balanceGroup)
+    const hsZ0 = reg.level.balance[1] + 0.05
+    const hsZ1 = Math.min(cockBottom - 0.03, hsZ0 + 0.13)
+    const collet = mesh(P.tubeGeometry(0.1, 0.4, hsZ0 - 0.02, hsZ1 + 0.01), M.steelPolished, balanceGroup)
+    const extraInfo = regulatorInfo(reg)
+    register('balancier', extraInfo.balancier ?? null, null, balWheel, balStaff, collet, ...rollerParts, ...nuts)
+
+    const hsFrame = new THREE.Group()
+    hsFrame.position.set(bPos[0], bPos[1], 0)
+    hsFrame.rotation.z = gamma
+    root.add(hsFrame)
+    const hairspring = new P.Hairspring(0.42, reg.balanceRadius * 0.56, reg.hairspringTurns, hsZ0, hsZ1)
+    const hsMat = reg.hairspring === 'parachrom' ? M.parachrom : reg.hairspring === 'silicium' ? M.silicon : M.nivarox
+    const hsMesh = mesh(hairspring.geometry, hsMat, hsFrame)
+    const stud = mesh(new THREE.CylinderGeometry(0.16, 0.16, cockBottom - hsZ0 + 0.02, 16).rotateX(Math.PI / 2), M.steelPolished, hsFrame)
+    const [sx, sy] = hairspring.studPoint
+    stud.position.set(sx, sy, (cockBottom + hsZ0) / 2)
+    register('spiral', extraInfo.spiral ?? null, null, hsMesh, stud)
+
+    // amortisseur (+ raquette pour un balancier réglé par la longueur active du spiral)
+    const shock = P.shockAbsorber(cockTop)
+    const shockGroup = new THREE.Group()
+    shockGroup.position.set(bPos[0], bPos[1], 0)
+    shockGroup.rotation.z = gamma + 0.4
+    root.add(shockGroup)
+    const setting = mesh(shock.setting, M.steelPolished, shockGroup)
+    const cap = mesh(shock.cap, M.ruby, shockGroup)
+    const lyre = mesh(shock.lyre, M.gold, shockGroup)
+    register('amortisseur', null, null, setting, cap, lyre)
+    if (!reg.inertiaNuts) {
+      const indexArm = mesh(
+        extrude(toShapes([...P.union([circle(0, 0, 1.05, 48), ...P.capsule([0, 0], [0, 3.6], 0.3), ...P.capsule([0, 0], [0, -1.6], 0.5)])], [circle(0, 0, 0.74, 48)]), cockTop, cockTop + 0.07, { bevel: 0.02 }),
+        [M.steelPolished, M.steelPolished],
+        shockGroup,
+      )
+      const cockFoot = cockDef?.feet[0]
+      if (cockFoot) indexArm.rotation.z = Math.atan2(cockFoot[1] - bPos[1], cockFoot[0] - bPos[0]) - Math.PI / 2 - (gamma + 0.4) + 0.12
+      register('raquette', null, null, indexArm)
+    }
+
+    // ---- ancre
+    const palletGroup = new THREE.Group()
+    palletGroup.position.set(pPos[0], pPos[1], 0)
+    root.add(palletGroup)
+    let leverRot = gamma
+    if (lever) {
+      const fork = P.palletFork(lever, reg.level.escape)
+      const si = reg.type === 'swiss-lever' && reg.variant === 'silicium'
+      const forkBody = mesh(fork.body, si ? [M.silicon, M.silicon] : [M.steelSatin, M.steelPolished], palletGroup)
+      const stones = mesh(fork.stones, M.ruby, palletGroup)
+      const palletStaff = mesh(P.staffGeometry(0, 1.3, 0.075), M.steelPolished, palletGroup)
+      register('ancre', null, null, forkBody, stones, palletStaff)
+      // goupilles de limitation (butées)
+      const frameRot = (x: number, y: number): [number, number] => [Math.cos(gamma) * x - Math.sin(gamma) * y, Math.sin(gamma) * x + Math.cos(gamma) * y]
+      for (const side of [1, -1]) {
+        const psi = side * lever.bankingRad
+        const along = 1.35
+        const off = 0.14 + 0.07
+        const lx = -Math.sin(psi) * along + side * -Math.cos(psi) * off
+        const ly = Math.cos(psi) * along + side * -Math.sin(psi) * off
+        const [wx, wy] = frameRot(lx, ly)
+        const bank = mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.25, 16).rotateX(Math.PI / 2).translate(0, 0, 0.62), M.steelPolished)
+        bank.position.set(pPos[0] + wx, pPos[1] + wy, 0)
+        register('ancre', null, null, bank)
+      }
+    } else if (coax) {
+      // ancre co-axiale : deux palettes de repos sur la grande roue, une palette d'impulsion
+      // au niveau de la petite roue, fourchette vers le balancier
+      leverRot = gamma
+      const g = P.coAxialLever(coax, reg.level.escape)
+      const body = mesh(g.body, [M.steelSatin, M.steelPolished], palletGroup)
+      const stones = mesh(g.stones, M.ruby, palletGroup)
+      const palletStaff = mesh(P.staffGeometry(0, 1.3, 0.075), M.steelPolished, palletGroup)
+      register('ancre', COAXIAL_LEVER, null, body, stones, palletStaff)
+    }
+    attachToBridge('@pallet', addJewel(pPos[0], pPos[1], holderTop.get('@pallet') ?? 1.75))
+    updateRegulator = (s) => {
+      palletGroup.rotation.z = leverRot + s.esc.psi
+      balanceGroup.rotation.z = gamma + s.esc.phi
+      hairspring.update(s.esc.phi)
+    }
+    escFocus = [ePos[0] * 0.45 + pPos[0] * 0.45 + bPos[0] * 0.1, ePos[1] * 0.45 + pPos[1] * 0.45 + bPos[1] * 0.1, 1.0]
+    balFocus = [bPos[0], bPos[1], 2.3]
+  } else if (reg.type === 'spring-drive') {
+    // ---- Spring Drive : stator autour de l'aimant de la roue glissante, bobines sur ses bras,
+    //      bloc électronique (circuit intégré + quartz)
+    const [z0, z1] = reg.level
+    const gA = cm.byId.get(reg.escapeArbor)!
+    const gc = gA.components.find((c) => c.def.kind === 'glide-wheel')?.def
+    const gR = gc && gc.kind === 'glide-wheel' ? gc.radius : 2
+    const gz = gc ? gc.level[0] : z0
+    const coilZ = gz + 0.16
+    const stator = statorWith(gA.pos, gR * 0.62, reg.coils, [gz + 0.06, gz + 0.26])
+    const coils = reg.coils.map((c) => bobbin(c, Math.atan2(c[1] - gA.pos[1], c[0] - gA.pos[0]), coilZ, 2.0, 0.55))
+    register('bobines', null, null, stator, ...coils)
+    const chip = electronics(reg.chipAt, reg.quartzAt, z0)
+    register('circuit', SPRING_DRIVE_CIRCUIT, null, ...chip.circuit)
+    register('quartz', null, null, ...chip.quartz)
+    escFocus = [gA.pos[0], gA.pos[1], z1]
+    balFocus = [gA.pos[0], gA.pos[1], z1]
+    escPart = balPart = reg.escapeArbor
+  } else {
+    // ---- quartz : pile, moteur pas à pas (stator + bobine), bloc électronique
+    const [z0, z1] = reg.level
+    // boîtier inox satiné (un poli miroir renverrait toute la tente lumineuse : pile blanche)
+    const cell = mesh(lathe([[0.001, z0], [reg.batteryRadius - 0.15, z0], [reg.batteryRadius, z0 + 0.15], [reg.batteryRadius, z1 - 0.15], [reg.batteryRadius - 0.15, z1], [0.001, z1]], 96), M.steelSatin)
+    cell.position.set(reg.batteryAt[0], reg.batteryAt[1], 0)
+    // pôle + : disque légèrement en relief
+    const cap = mesh(extrude(toShapes([circle(0, 0, reg.batteryRadius * 0.72, 64)]), z1 - 0.02, z1 + 0.03, { bevel: 0.02 }), M.rhodiumMatte)
+    cap.position.set(reg.batteryAt[0], reg.batteryAt[1], 0)
+    register('pile', null, null, cell, cap)
+    const mA = cm.byId.get(reg.escapeArbor)!
+    const mc = mA.components.find((c) => c.def.kind === 'motor-rotor')?.def
+    const mR = mc && mc.kind === 'motor-rotor' ? mc.radius : 0.7
+    const mz = mc ? mc.level[0] : z0
+    const stator = statorWith(mA.pos, mR, [reg.coilAt], [mz + 0.02, mz + 0.22], 1.9)
+    const coil = bobbin(reg.coilAt, Math.atan2(reg.coilAt[1] - mA.pos[1], reg.coilAt[0] - mA.pos[0]), mz + 0.12, 3.0, 0.55)
+    register('bobine', null, null, stator, coil)
+    const chip = electronics(reg.chipAt, reg.quartzAt, z0)
+    register('circuit', null, null, ...chip.circuit)
+    register('quartz', null, null, ...chip.quartz)
+    escFocus = [mA.pos[0], mA.pos[1], z0 + 0.7]
+    balFocus = [mA.pos[0], mA.pos[1], z0 + 0.7]
+    escPart = balPart = reg.escapeArbor
   }
 
-  const balanceGroup = new THREE.Group()
-  balanceGroup.position.set(bPos[0], bPos[1], 0)
-  root.add(balanceGroup)
-  const balWheel = mesh(P.balanceGeometry(reg.balanceRadius, reg.level.balance[0], reg.level.balance[1], reg.balanceArms ?? 3), M.glucydur, balanceGroup)
-  // balancier à inertie variable : écrous d'or vissés dans la serge (pas de raquette)
-  const nuts: THREE.Object3D[] = []
-  for (let i = 0; i < (reg.inertiaNuts ?? 0); i++) {
-    const a = Math.PI / 4 + (i / (reg.inertiaNuts ?? 1)) * TAU
-    const rimW = Math.max(0.36, reg.balanceRadius * 0.085)
-    const r = reg.balanceRadius - rimW - 0.2
-    const nut = mesh(P.inertiaNutGeometry(reg.level.balance[0] + 0.01, reg.level.balance[1] - 0.01), M.gold, balanceGroup)
-    nut.position.set(r * Math.cos(a), r * Math.sin(a), 0)
-    nut.rotation.z = a
-    nuts.push(nut)
+  /**
+   * Stator en alliage magnétique doux : une couronne autour de l'aimant du rotor et un bras vers
+   * chaque bobine (le flux passe dans le bras, à travers la bobine).
+   */
+  function statorWith(at: readonly [number, number], magnetR: number, coils: readonly (readonly [number, number])[], lv: [number, number], armExtra = 1.2) {
+    const [gx, gy] = at
+    const polys: Poly[] = [circle(gx, gy, magnetR + 0.7, 96)]
+    for (const c of coils) {
+      const a = Math.atan2(c[1] - gy, c[0] - gx)
+      const d = Math.hypot(c[0] - gx, c[1] - gy)
+      polys.push(...P.capsule([gx + (magnetR + 0.4) * Math.cos(a), gy + (magnetR + 0.4) * Math.sin(a)], [gx + (d + armExtra) * Math.cos(a), gy + (d + armExtra) * Math.sin(a)], 0.3))
+    }
+    return mesh(extrude(toShapes(P.union(polys), [circle(gx, gy, magnetR + 0.08, 96)]), lv[0], lv[1], { bevel: 0.03 }), M.magnet)
   }
-  const roller = mesh(P.rollerGeometry(eg.pinRadius, reg.level.roller), M.steelSatin, balanceGroup)
-  const pin = mesh(P.impulsePinGeometry(eg.pinRadius, reg.level.roller), M.ruby, balanceGroup)
-  const cockTop = holderTop.get('@balance') ?? 2.95
-  // support du balancier : coq (un pied) ou pont traversant (deux pieds)
-  const cockDef = def.bridges.find((b) => b.holds.includes('@balance'))
-  const cockBottom = cockDef?.level[0] ?? 2.45
-  const balStaff = mesh(P.staffGeometry(0.2, cockTop + 0.05, 0.1), M.steelPolished, balanceGroup)
-  const hsZ0 = reg.level.balance[1] + 0.05
-  const hsZ1 = Math.min(cockBottom - 0.03, hsZ0 + 0.13)
-  const collet = mesh(P.tubeGeometry(0.1, 0.4, hsZ0 - 0.02, hsZ1 + 0.01), M.steelPolished, balanceGroup)
-  register('balancier', null, null, balWheel, roller, pin, balStaff, collet, ...nuts)
 
-  const hsFrame = new THREE.Group()
-  hsFrame.position.set(bPos[0], bPos[1], 0)
-  hsFrame.rotation.z = gamma
-  root.add(hsFrame)
-  const hairspring = new P.Hairspring(0.42, reg.balanceRadius * 0.56, reg.hairspringTurns, hsZ0, hsZ1)
-  const hsMat = reg.hairspring === 'parachrom' ? M.parachrom : M.nivarox
-  const hsMesh = mesh(hairspring.geometry, hsMat, hsFrame)
-  const stud = mesh(new THREE.CylinderGeometry(0.16, 0.16, cockBottom - hsZ0 + 0.02, 16).rotateX(Math.PI / 2), M.steelPolished, hsFrame)
-  const [sx, sy] = hairspring.studPoint
-  stud.position.set(sx, sy, (cockBottom + hsZ0) / 2)
-  register('spiral', null, null, hsMesh, stud)
+  /** Bobine : fil de cuivre sur une carcasse à joues noires, couchée le long de son bras. */
+  function bobbin(at: readonly [number, number], axis: number, z: number, length: number, radius: number) {
+    const g = new THREE.Group()
+    g.position.set(at[0], at[1], z)
+    g.rotation.z = axis
+    root.add(g)
+    mesh(new THREE.CylinderGeometry(radius, radius, length, 40, 1, true).rotateZ(Math.PI / 2), M.copper, g)
+    for (const s of [-1, 1]) {
+      const flange = mesh(new THREE.CylinderGeometry(radius + 0.12, radius + 0.12, 0.09, 40).rotateZ(Math.PI / 2), M.chip, g)
+      flange.position.x = (s * (length + 0.09)) / 2
+    }
+    return g
+  }
 
-  // amortisseur + raquette sur le coq
-  const shock = P.shockAbsorber(cockTop)
-  const shockGroup = new THREE.Group()
-  shockGroup.position.set(bPos[0], bPos[1], 0)
-  shockGroup.rotation.z = gamma + 0.4
-  root.add(shockGroup)
-  const setting = mesh(shock.setting, M.steelPolished, shockGroup)
-  const cap = mesh(shock.cap, M.ruby, shockGroup)
-  const lyre = mesh(shock.lyre, M.gold, shockGroup)
-  register('amortisseur', null, null, setting, cap, lyre)
-  // raquette (index) : seulement pour un balancier réglé par la longueur active du spiral
-  if (!reg.inertiaNuts) {
-    const indexArm = mesh(
-      extrude(toShapes([...P.union([circle(0, 0, 1.05, 48), ...P.capsule([0, 0], [0, 3.6], 0.3), ...P.capsule([0, 0], [0, -1.6], 0.5)])], [circle(0, 0, 0.74, 48)]), cockTop, cockTop + 0.07, { bevel: 0.02 }),
-      [M.steelPolished, M.steelPolished],
-      shockGroup,
-    )
-    const cockFoot = cockDef?.feet[0]
-    if (cockFoot) indexArm.rotation.z = Math.atan2(cockFoot[1] - bPos[1], cockFoot[0] - bPos[0]) - Math.PI / 2 - (gamma + 0.4) + 0.12
-    register('raquette', null, null, indexArm)
+  /** Bloc électronique : circuit imprimé portant la puce, ses pistes dorées et le quartz couché. */
+  function electronics(chipAt: [number, number], quartzAt: [number, number], z: number) {
+    const dx = quartzAt[0] - chipAt[0]
+    const dy = quartzAt[1] - chipAt[1]
+    const len = Math.hypot(dx, dy)
+    const g = new THREE.Group()
+    g.position.set((chipAt[0] + quartzAt[0]) / 2, (chipAt[1] + quartzAt[1]) / 2, 0)
+    g.rotation.z = Math.atan2(dy, dx)
+    root.add(g)
+    const board = mesh(extrude(toShapes([roundedRect(len + 3.4, 2.7, 0.5)]), z, z + 0.14, { bevel: 0.03 }), M.circuit, g)
+    const ic = mesh(extrude(toShapes([roundedRect(1.5, 1.5, 0.12)]), z + 0.14, z + 0.46, { bevel: 0.04 }), M.chip, g)
+    ic.position.x = -len / 2
+    // pistes : de la puce vers le quartz et vers les bords du circuit
+    const traces: THREE.BufferGeometry[] = []
+    const strip = (x0: number, y0: number, x1: number, y1: number) => {
+      const a = Math.atan2(y1 - y0, x1 - x0)
+      const nx = -Math.sin(a) * 0.035
+      const ny = Math.cos(a) * 0.035
+      traces.push(extrude(toShapes([[[x0 - nx, y0 - ny], [x1 - nx, y1 - ny], [x1 + nx, y1 + ny], [x0 + nx, y0 + ny]]]), z + 0.14, z + 0.155, {}))
+    }
+    for (const y of [-0.45, -0.15, 0.15, 0.45]) strip(-len / 2 + 0.8, y, len / 2 - 1.4, y * 0.5)
+    for (const y of [-0.5, 0, 0.5]) strip(-len / 2 - 0.8, y, -len / 2 - 1.5, y * 1.8)
+    const tr = traces.length ? mesh(merge(traces), M.gold, g) : null
+    const capsule = mesh(new THREE.CapsuleGeometry(0.48, 2.3, 6, 24).rotateZ(Math.PI / 2), M.steelPolished, g)
+    capsule.position.set(len / 2, 0, z + 0.14 + 0.48)
+    return { circuit: [board, ic, ...(tr ? [tr] : [])], quartz: [capsule] }
   }
 
   // ------------------------------------------------------------ ponts
@@ -441,9 +609,14 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
   const print = new THREE.Mesh(new THREE.PlaneGeometry(2 * half, 2 * half), M.ink.clone())
   const printMat = print.material as THREE.MeshPhysicalMaterial
   const c = def.caliber
+  // petite seconde décentrée : on garde son compteur (les autres complications viendront en phase 5)
+  const secArbor = def.hands.seconds ? cm.byId.get(def.hands.seconds.arbor) : undefined
+  const secPos = secArbor?.pos ?? [0, 0]
+  const secAt: 3 | 6 | 9 | null = Math.hypot(secPos[0], secPos[1]) < 1 ? null : Math.abs(secPos[1]) > Math.abs(secPos[0]) ? 6 : secPos[0] > 0 ? 3 : 9
+  const keep = face?.subdials?.filter((sd) => sd.at === secAt)
   // l'impression d'un cadran rectangulaire se cale sur la boîte correspondante (cadran + marges)
   printMat.alphaMap = face
-    ? dialPrint({ ...face, subdials: undefined, powerReserve: undefined, date: undefined }, half, !rect, rect ? rect[0] + 3.8 : 0, rect ? rect[1] + 4.2 : 0, quality === 'medium' ? 1024 : 2048)
+    ? dialPrint({ ...face, subdials: keep?.length ? keep : undefined, powerReserve: undefined, date: undefined }, half, !rect, rect ? rect[0] + 3.8 : 0, rect ? rect[1] + 4.2 : 0, quality === 'medium' ? 1024 : 2048)
     : plainDialPrint(dialDef.radius, [c.winding === 'automatic' ? 'AUTOMATIQUE' : c.winding === 'manual' ? 'REMONTAGE MANUEL' : 'QUARTZ', `${c.jewels} RUBIS`])
   printMat.color.set(DARK_DIALS.has(dialDef.color) ? '#e9ecef' : '#15171a')
   printMat.side = THREE.DoubleSide
@@ -461,6 +634,15 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     hours: mesh(P.dauphineHand(def.hands.hours.length, def.hands.hours.level, 0.62), handMat),
     minutes: mesh(P.dauphineHand(def.hands.minutes.length, def.hands.minutes.level, 0.46), handMat),
     seconds: def.hands.seconds ? mesh(P.needleHand(def.hands.seconds.length, def.hands.seconds.level), handMat) : null,
+  }
+  // chaque aiguille sur son axe (petite seconde décentrée)
+  for (const [h, hd] of [
+    [hands.hours, def.hands.hours],
+    [hands.minutes, def.hands.minutes],
+    [hands.seconds, def.hands.seconds],
+  ] as const) {
+    const a = hd ? cm.byId.get(hd.arbor) : undefined
+    if (h && a) h.position.set(a.pos[0], a.pos[1], 0)
   }
   register('aiguilles', null, null, ...([hands.hours, hands.minutes, hands.seconds].filter(Boolean) as THREE.Object3D[]))
 
@@ -525,9 +707,7 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
     for (const { g, index } of arborGroups) g.rotation.z = wrap(s.angles[index])
     if (rotorGroup) rotorGroup.rotation.z = wrap(s.rotorAngle)
     if (ballsGroup) ballsGroup.rotation.z = wrap(s.rotorAngle * 0.5)
-    palletGroup.rotation.z = gamma + s.esc.psi
-    balanceGroup.rotation.z = gamma + s.esc.phi
-    hairspring.update(s.esc.phi)
+    updateRegulator(s)
     hands.hours.rotation.z = wrap(s.hands.hours)
     hands.minutes.rotation.z = wrap(s.hands.minutes)
     if (hands.seconds) hands.seconds.rotation.z = wrap(s.hands.seconds)
@@ -545,8 +725,8 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
 
   const toV = (p: readonly [number, number] | readonly number[], z: number) => new THREE.Vector3(p[0], p[1], z)
   // cadrage « échappement » : entre la roue et l'ancre, légèrement vers le plateau
-  const escPoint = toV([cm.frame.E[0] * 0.45 + pPos[0] * 0.45 + bPos[0] * 0.1, cm.frame.E[1] * 0.45 + pPos[1] * 0.45 + bPos[1] * 0.1], 1.0)
-  const balPoint = toV(bPos, 2.3)
+  const escPoint = new THREE.Vector3(...escFocus)
+  const balPoint = new THREE.Vector3(...balFocus)
   const points = { center: toV([0, 0], 1.5), escapement: escPoint.clone(), balance: balPoint.clone() }
   return {
     root,
@@ -569,8 +749,8 @@ export function buildMovement(cm: CompiledMovement, quality: Quality): MovementM
         const dz = offsetOf(id)
         for (const o of p.objects) o.position.z = (o.userData.z0 as number) + dz
       }
-      points.escapement.z = escPoint.z + offsetOf('ancre')
-      points.balance.z = balPoint.z + offsetOf('balancier')
+      points.escapement.z = escPoint.z + offsetOf(escPart)
+      points.balance.z = balPoint.z + offsetOf(balPart)
       if (arrows.group.visible) arrows.rebuild(offsetOf)
     },
     explodeHeight(e) {
@@ -600,7 +780,7 @@ function nonIndexedUV(g: THREE.BufferGeometry) {
   return n
 }
 
-const DARK_DIALS = new Set<WatchDefinition['dial']['color']>(['black-lacquer', 'blue-sunburst'])
+const DARK_DIALS = new Set<WatchDefinition['dial']['color']>(['black-lacquer', 'black-matte', 'blue-sunburst'])
 const dialMats = new Map<string, THREE.MeshPhysicalMaterial>()
 
 /** Cadran du mouvement : soleillé argenté (jeu de matériaux), laqué, émaillé ou soleillé bleu. */
@@ -613,6 +793,7 @@ function dialMaterial(M: MaterialSet, color: WatchDefinition['dial']['color']) {
       m = M.dialSunburst.clone()
       m.color.set('#1d3a78')
     } else if (color === 'black-lacquer') m = new THREE.MeshPhysicalMaterial({ color: '#08090b', metalness: 0, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.02 })
+    else if (color === 'black-matte') m = new THREE.MeshPhysicalMaterial({ color: '#0c0d0f', metalness: 0, roughness: 0.78 })
     else m = new THREE.MeshPhysicalMaterial({ color: '#f1ede4', metalness: 0, roughness: 0.34, clearcoat: 0.9, clearcoatRoughness: 0.05 })
     m.dithering = true
     dialMats.set(key, m)

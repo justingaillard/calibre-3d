@@ -45,6 +45,13 @@ export interface MaterialSet {
   ink: THREE.MeshPhysicalMaterial
   handPolished: THREE.MeshPhysicalMaterial
   gold: THREE.MeshPhysicalMaterial
+  /** Électronique (Spring Drive, quartz) : cuivre des bobines, puce, circuit, aimants. */
+  copper: THREE.MeshPhysicalMaterial
+  chip: THREE.MeshPhysicalMaterial
+  circuit: THREE.MeshPhysicalMaterial
+  magnet: THREE.MeshPhysicalMaterial
+  /** Silicium (spiral Spiromax / Si14) : gris violacé à reflets d'interférence. */
+  silicon: THREE.MeshPhysicalMaterial
 }
 
 /** Un jeu par palier : la vitrine et le visualiseur partagent les mêmes matériaux. */
@@ -159,6 +166,11 @@ export function getMaterials(quality: Quality): MaterialSet {
     ink: new THREE.MeshPhysicalMaterial({ color: '#15171a', roughness: 0.55, metalness: 0, transparent: true, alphaTest: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     handPolished: m({ color: new THREE.Color('#eceef2'), roughness: 0.12 }),
     gold: m({ color: new THREE.Color('#f5cf7d'), roughness: 0.12 }),
+    copper: m({ color: new THREE.Color('#d98a55'), roughness: 0.32 }),
+    chip: new THREE.MeshPhysicalMaterial({ color: '#111214', metalness: 0, roughness: 0.4, clearcoat: 0.4 }),
+    circuit: new THREE.MeshPhysicalMaterial({ color: '#c89a3c', metalness: 0.2, roughness: 0.45, clearcoat: 0.6 }),
+    magnet: m({ color: new THREE.Color('#4a4d52'), roughness: 0.38 }),
+    silicon: new THREE.MeshPhysicalMaterial({ color: '#5d5873', metalness: 0.3, roughness: 0.18, iridescence: 1, iridescenceIOR: 1.9, iridescenceThicknessRange: [200, 320] }),
   }
   for (const mat of Object.values(set)) (mat as THREE.Material).dithering = true
   sets.set(quality, set)

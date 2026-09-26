@@ -8,7 +8,7 @@ type State = ReturnType<typeof useViewer.getState>
  * Pièces laissées pleines dans la vue « échappement ». Elle se regarde côté cadran,
  * platine en verre : roue et ancre passent alors devant la serge du balancier.
  */
-export const ESCAPEMENT_PARTS = new Set(['escape', 'ancre', 'balancier', 'spiral'])
+export const ESCAPEMENT_PARTS = new Set(['escape', 'ancre', 'balancier', 'spiral', 'glide', 'motor', 'bobines', 'bobine', 'circuit', 'quartz'])
 
 /**
  * Rendu d'une pièce selon l'état de l'interface. Ordre de priorité :

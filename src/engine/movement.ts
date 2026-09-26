@@ -189,6 +189,8 @@ export class MovementSim {
   }
 
   escapementState(): EscapementState {
+    // sans balancier (Spring Drive, quartz), l'organe réglant s'arrête net
+    if (this.stop && !this.cm.escapement.hasBalance) return this.stop.esc
     if (this.stop) {
       const A = this.amplitude()
       const w = (2 * Math.PI) / this.cm.escapement.period

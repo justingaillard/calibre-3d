@@ -1,4 +1,4 @@
-import type { Subassembly } from './types'
+import { type Subassembly, type WatchDefinition, withBalance } from './types'
 
 /** Sous-ensembles fonctionnels : ordre d'affichage, nom et couleur du code couleur. */
 export const SUBASSEMBLIES: { id: Subassembly; fr: string; short: string; color: string }[] = [
@@ -15,3 +15,23 @@ export const SUBASSEMBLIES: { id: Subassembly; fr: string; short: string; color:
 
 export const SUB_COLOR = Object.fromEntries(SUBASSEMBLIES.map((s) => [s.id, s.color])) as Record<Subassembly, string>
 export const SUB_NAME = Object.fromEntries(SUBASSEMBLIES.map((s) => [s.id, s.short])) as Record<Subassembly, string>
+
+/**
+ * Sous-ensembles réellement présents dans un mouvement, avec des libellés adaptés à son organe
+ * réglant (une montre à quartz n'a ni barillet, ni échappement, ni balancier).
+ */
+export function subassembliesOf(def: WatchDefinition): { id: Subassembly; fr: string; short: string; color: string }[] {
+  const present = new Set<Subassembly>(['bati', 'affichage', 'remontage'])
+  for (const a of def.arbors) present.add(a.subassembly)
+  const r = def.regulator
+  if (withBalance(r)) present.add('echappement').add('regulation')
+  else present.add('regulation')
+  if (r.type === 'quartz') present.add('energie')
+  const fr: Partial<Record<Subassembly, string>> =
+    r.type === 'quartz'
+      ? { energie: 'Énergie (pile)', regulation: 'Régulation (quartz, circuit, moteur)', remontage: 'Mise à l’heure' }
+      : r.type === 'spring-drive'
+        ? { regulation: 'Régulation (roue glissante, bobines, quartz)' }
+        : {}
+  return SUBASSEMBLIES.filter((s) => present.has(s.id)).map((s) => ({ ...s, fr: fr[s.id] ?? s.fr }))
+}

@@ -70,6 +70,12 @@ export class Ticker {
         { f: 2600 * k, a: 0.1, tau: 0.0012 },
       ], 0.22, 0.006)
     }
+    // quartz : « tic » sec et discret du rotor du moteur et de la trotteuse
+    make('step-entry', [
+      { f: 1650, a: 0.32, tau: 0.0016 },
+      { f: 3300, a: 0.2, tau: 0.0009 },
+      { f: 620, a: 0.12, tau: 0.004 },
+    ], 0.3, 0.016)
     make('ratchet', [
       { f: 2300, a: 0.45, tau: 0.0018 },
       { f: 4400, a: 0.3, tau: 0.0009 },
@@ -92,7 +98,7 @@ export class Ticker {
       const name = e.kind === 'ratchet' ? 'ratchet' : `${e.kind}-${e.pallet ?? 'entry'}`
       const buf = this.buffers.get(name)
       if (!buf) continue
-      if (speed > 6 && e.kind !== 'drop' && e.kind !== 'ratchet') continue
+      if (speed > 6 && e.kind !== 'drop' && e.kind !== 'ratchet' && e.kind !== 'step') continue
       const src = ctx.createBufferSource()
       src.buffer = buf
       src.playbackRate.value = 0.97 + Math.random() * 0.06

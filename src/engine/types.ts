@@ -53,7 +53,11 @@ export type ComponentDef =
   | { id: string; kind: 'cannon'; leaves: number; level: [number, number]; tube: [number, number] }
   | { id: string; kind: 'hour-wheel'; teeth: number; level: [number, number]; tube: [number, number] }
   | { id: string; kind: 'escape-wheel'; level: [number, number] }
-  | { id: string; kind: 'rotor'; level: [number, number]; radius: number }
+  | { id: string; kind: 'rotor'; level: [number, number]; radius: number; material?: MaterialKey }
+  /** Spring Drive : roue glissante (rotor aimanté de la génératrice), sans denture. */
+  | { id: string; kind: 'glide-wheel'; level: [number, number]; radius: number }
+  /** Quartz : rotor aimanté du moteur pas à pas. */
+  | { id: string; kind: 'motor-rotor'; level: [number, number]; radius: number }
 
 export type ArborPlacement =
   | { at: [number, number] }
@@ -198,24 +202,80 @@ export interface ExteriorDef {
   glb?: GlbDef
 }
 
+/** Balancier-spiral, commun aux échappements à ancre (suisse et co-axial). */
+export interface BalanceSpec {
+  /** Axe de la roue d'échappement (racine du rouage). */
+  escapeArbor: string
+  balanceAt: [number, number]
+  balanceRadius: number
+  level: { escape: [number, number]; balance: [number, number]; roller: [number, number] }
+  hairspringTurns: number
+  /** Nombre de bras du balancier (3 par défaut). */
+  balanceArms?: number
+  /** Balancier à inertie variable (écrous de réglage sur la serge, sans raquette). */
+  inertiaNuts?: number
+  /** Alliage du spiral : Nivarox (par défaut), Parachrom bleu ou silicium. */
+  hairspring?: 'nivarox' | 'parachrom' | 'silicium'
+}
+
+export type LeverRegulatorDef = SwissLeverSpec & BalanceSpec
+
+/**
+ * Échappement co-axial (George Daniels, Omega) : trois palettes, impulsion directe sur le
+ * balancier dans un sens, par l'ancre dans l'autre. La grande roue et la petite roue co-axiale
+ * ont le même nombre de dents (`escapeTeeth`). `palletAt` : axe de l'ancre, hors de la droite
+ * roue–balancier (le moteur le cale sur la denture, au plus près de cette position) ; le
+ * balancier doit être assez près de la roue pour que la grande roue atteigne son plateau.
+ */
+export type CoAxialRegulatorDef = Omit<SwissLeverSpec, 'type' | 'variant'> & BalanceSpec & { type: 'co-axial'; palletAt: [number, number] }
+
+/**
+ * Spring Drive : le rouage entraîne une roue glissante (rotor aimanté d'une petite génératrice)
+ * freinée par des bobines ; un circuit compare sa vitesse à un quartz et dose le freinage.
+ */
+export interface SpringDriveRegulatorDef {
+  type: 'spring-drive'
+  /** Axe de la roue glissante (racine du rouage). */
+  escapeArbor: string
+  /** Tours par seconde de la roue glissante. */
+  glideHz: number
+  /** Fréquence du quartz de référence (Hz). */
+  quartzHz: number
+  /** Bobines, circuit et quartz (vue cadran, mm). */
+  coils: [number, number][]
+  chipAt: [number, number]
+  quartzAt: [number, number]
+  level: [number, number]
+}
+
+/** Quartz : un circuit divise la fréquence du quartz et commande un moteur pas à pas. */
+export interface QuartzRegulatorDef {
+  type: 'quartz'
+  /** Axe du rotor du moteur (racine du rouage). */
+  escapeArbor: string
+  stepsPerSecond: number
+  /** Rotation du rotor à chaque pas (°). */
+  stepDeg: number
+  quartzHz: number
+  coilAt: [number, number]
+  chipAt: [number, number]
+  quartzAt: [number, number]
+  batteryAt: [number, number]
+  batteryRadius: number
+  level: [number, number]
+}
+
+export type RegulatorDef = LeverRegulatorDef | CoAxialRegulatorDef | SpringDriveRegulatorDef | QuartzRegulatorDef
+
+/** Régulateur à balancier (ancre suisse ou co-axial) ? */
+export const withBalance = (r: RegulatorDef): r is LeverRegulatorDef | CoAxialRegulatorDef => r.type === 'swiss-lever' || r.type === 'co-axial'
+
 export interface WatchDefinition {
   id: string
   model: WatchModel
   caliber: CaliberInfo
   exterior?: ExteriorDef
-  regulator: SwissLeverSpec & {
-    escapeArbor: string
-    balanceAt: [number, number]
-    balanceRadius: number
-    level: { escape: [number, number]; balance: [number, number]; roller: [number, number] }
-    hairspringTurns: number
-    /** Nombre de bras du balancier (3 par défaut). */
-    balanceArms?: number
-    /** Balancier à inertie variable (écrous de réglage sur la serge, sans raquette). */
-    inertiaNuts?: number
-    /** Alliage du spiral : bleu paramagnétique (Parachrom) ou Nivarox (par défaut). */
-    hairspring?: 'nivarox' | 'parachrom'
-  }
+  regulator: RegulatorDef
   /**
    * `radius` : rayon géométrique de la platine (par défaut diamètre du calibre / 2) ;
    * `shape` : platine de forme (tonneau) pour les calibres rectangulaires.
@@ -225,7 +285,7 @@ export interface WatchDefinition {
   links: LinkDef[]
   hands: { hours: HandDef; minutes: HandDef; seconds?: HandDef }
   /** Cadran rond (`radius`) ou rectangulaire (`rect` : largeur × hauteur, mm). */
-  dial: { level: number; radius: number; rect?: [number, number]; color: 'silver-sunburst' | 'black-lacquer' | 'white-enamel' | 'blue-sunburst' }
+  dial: { level: number; radius: number; rect?: [number, number]; color: 'silver-sunburst' | 'black-lacquer' | 'black-matte' | 'white-enamel' | 'blue-sunburst' }
   bridges: BridgeDef[]
   winding: {
     stem: { level: number; from: number; to: number }

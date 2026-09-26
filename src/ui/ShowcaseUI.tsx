@@ -1,7 +1,7 @@
 import { useViewer, type Filters } from '../store'
 import { vitrine } from '../watches'
 import { type ShowcaseEntry, hasMovement } from '../engine/types'
-import { ALL_FILTERS, FILTER_OPTIONS, WINDING_FR, filterCatalog, frequencyLabel, matches } from '../showcase/filter'
+import { ALL_FILTERS, FILTER_OPTIONS, WINDING_FR, filterCatalog, frequencyLabel, matches, reserveLabel } from '../showcase/filter'
 import { useShowcaseEntry } from '../showcase/Showcase'
 import { openMovement } from '../navigation'
 
@@ -118,7 +118,7 @@ function WatchCard({ entry, index, count, focused, busy }: { entry: ShowcaseEntr
     ['Calibre', `${c.name.replace(/^Calibre /, '')}${c.year ? ` · ${c.year}` : ''}`],
     ['Remontage', WINDING_FR[c.winding]],
     ['Fréquence', frequencyLabel(entry)],
-    ['Réserve', `${c.powerReserveH} h`],
+    [c.winding === 'quartz' ? 'Autonomie' : 'Réserve', reserveLabel(entry)],
     ['Année', m.year ? String(m.year) : '—'],
   ]
   const can = hasMovement(entry)

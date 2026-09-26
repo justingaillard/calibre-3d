@@ -4,6 +4,8 @@
 import * as THREE from 'three'
 import { type Poly, type Pt, capsule, circle, close, difference, extrude, lathe, merge, open, simplify, toShapes, union } from './shapes'
 import type { EscapementGeometry } from '../../engine/escapement/swissLever'
+import type { CoAxialGeometry } from '../../engine/escapement/coAxial'
+import { crossingHoles } from './gears'
 
 // ---------------------------------------------------------------- pierres, vis
 
@@ -377,6 +379,96 @@ export function palletFork(g: EscapementGeometry, level: [number, number]) {
   const entryG = extrude(toShapes([solid(entry)]), level[0] - 0.04, level[1] + 0.1, {})
   const exitG = extrude(toShapes([solid(exit)]), level[0] - 0.04, level[1] + 0.1, {})
   return { body: bodyG, stones: merge([entryG, exitG]) }
+}
+
+// ---------------------------------------------------------------- co-axial
+
+/**
+ * Étages de l'échappement co-axial : petite roue côté cadran, grande roue côté ponts. Vue côté
+ * cadran (vue « échappement »), la petite roue et la palette d'impulsion passent devant : les deux
+ * impulsions restent visibles.
+ */
+export function coAxialTiers(level: [number, number]) {
+  const [z0, z1] = level
+  const t = 0.4 * (z1 - z0)
+  return { small: [z0, z0 + t] as [number, number], large: [z1 - t, z1] as [number, number] }
+}
+
+/** Roue d'échappement co-axiale : deux dentures « en griffe » sur le même axe, ajourées. */
+export function coAxialWheels(g: CoAxialGeometry, level: [number, number]) {
+  const { large, small } = coAxialTiers(level)
+  const orient = (p: Pt[]) => (area(p) < 0 ? [...p].reverse() : p)
+  const largeHoles = [...crossingHoles(g.largeRoot - 0.13, 0.34, 5, 0.085, 0.2), circle(0, 0, 0.08, 24)]
+  const largeG = extrude(toShapes([orient(g.largeOutline as Pt[])], largeHoles), large[0], large[1], { bevel: 0.012 })
+  const smallHoles = [...crossingHoles(g.smallRoot - 0.12, 0.3, 5, 0.075, 0.5), circle(0, 0, 0.08, 24)]
+  const smallG = extrude(toShapes([orient(g.smallOutline as Pt[])], smallHoles), small[0], small[1], { bevel: 0.01 })
+  // moyeu entre les deux étages
+  const hub = tubeGeometry(0.08, 0.3, large[1] - 0.01, small[0] + 0.01)
+  return { large: largeG, small: smallG, hub }
+}
+
+/**
+ * Ancre co-axiale (repère local : rotation γ + ψ) : deux palettes de repos qui descendent sur la
+ * grande roue, une palette d'impulsion au niveau de la petite roue, une fourchette vers le
+ * balancier. Le corps passe au-dessus de la grande roue (niveau de la petite).
+ */
+export function coAxialLever(g: CoAxialGeometry, level: [number, number]) {
+  const { large, small } = coAxialTiers(level)
+  // corps de l'ancre au niveau de la petite roue, sous la grande roue
+  const bodyZ0 = small[0] + 0.06
+  const top = Math.min(small[1] + 0.07, large[0] - 0.03)
+  const slotY = g.leverLength - g.pinRadius
+  const rot = g.forkAngle - Math.PI / 2
+  const F = (x: number, y: number): Pt => [x * Math.cos(rot) - y * Math.sin(rot), x * Math.sin(rot) + y * Math.cos(rot)]
+  const P = (poly: readonly (readonly [number, number])[]) => poly.map(([x, y]) => [x, y] as Pt)
+  const lockP = P(g.lockPlus)
+  const lockM = P(g.lockMinus)
+  const pallet = P(g.impulsePallet)
+  const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+  const mid = (a: Pt, b: Pt): Pt => lerp(a, b, 0.5)
+  // palettes de repos : [bout intérieur −θ, extérieur −θ, extérieur +θ, intérieur +θ]
+  const outer = (s: Pt[]) => mid(s[1], s[2])
+  const inner = (s: Pt[]) => mid(s[0], s[3])
+  const arms: Poly[] = [
+    circle(0, 0, 0.4, 40),
+    ...capsule([0, 0], lerp(inner(lockP), outer(lockP), 0.75), 0.24),
+    ...capsule([0, 0], lerp(inner(lockM), outer(lockM), 0.75), 0.24),
+    // palette d'impulsion : [coin intérieur, bout extérieur, …] — le bras la tient par l'extérieur
+    ...capsule([0, 0], lerp(pallet[0], pallet[1], 0.8), 0.2),
+    ...capsule([0, 0], F(0, slotY - 0.25), 0.26),
+    [F(-0.34, slotY - 0.42), F(0.34, slotY - 0.42), F(0.28, slotY + 0.28), F(-0.28, slotY + 0.28)],
+  ]
+  let body = close(union(arms), 0.3)
+  const slot = [F(-0.085, slotY - 0.13), F(0.085, slotY - 0.13), F(0.085, slotY + 1), F(-0.085, slotY + 1)]
+  body = difference(body, [slot, lockP, lockM, pallet])
+  body = open(body, 0.035).map((p) => simplify(p, 0.0015, 0.012))
+  const bodyG = extrude(toShapes(body, [circle(0, 0, 0.08, 16)]), bodyZ0, top, { bevel: 0.03 })
+  const solid = (p: Pt[]) => (area(p) < 0 ? [...p].reverse() : p)
+  // les palettes de repos montent jusqu'à la grande roue ; la palette d'impulsion reste à l'étage de la petite
+  const locks = [lockP, lockM].map((s) => extrude(toShapes([solid(s)]), bodyZ0 - 0.02, large[1] + 0.02, {}))
+  const imp = extrude(toShapes([solid(pallet)]), small[0] - 0.02, top + 0.02, {})
+  return { body: bodyG, stones: merge([...locks, imp]) }
+}
+
+/**
+ * Plateau d'ellipse ajouré du co-axial : un moyeu et un bras qui porte l'ellipse (pointant vers −Y
+ * à φ = 0, comme `rollerGeometry`). Un disque plein cacherait, vue côté cadran, le plateau
+ * d'impulsion et sa pierre, que la grande roue vient pousser.
+ */
+export function slimRollerGeometry(pinRadius: number, level: [number, number]) {
+  const [a, b] = level
+  const hub = extrude(toShapes([circle(0, 0, 0.3, 40)], [circle(0, 0, 0.09, 16)]), a + 0.1, b, { bevel: 0.012 })
+  const arm = extrude(toShapes(union(capsule([0, 0], [0, -pinRadius + 0.02], 0.2))), a + 0.1, a + 0.17, { bevel: 0.01 })
+  return merge([hub, arm])
+}
+
+/** Plateau d'impulsion du balancier co-axial (au niveau de la grande roue) et sa pierre. */
+export function coAxialRoller(g: CoAxialGeometry, level: [number, number]) {
+  const { large } = coAxialTiers(level)
+  const disc = extrude(toShapes([circle(0, 0, g.rollerRadius, 72)], [circle(0, 0, 0.1, 16)]), large[0] + 0.01, large[1] - 0.01, { bevel: 0.015 })
+  const solid = (p: Pt[]) => (area(p) < 0 ? [...p].reverse() : p)
+  const stone = extrude(toShapes([solid(g.rollerStone.map(([x, y]) => [x, y] as Pt))]), large[0], large[1], {})
+  return { disc, stone }
 }
 
 // ---------------------------------------------------------------- rotor

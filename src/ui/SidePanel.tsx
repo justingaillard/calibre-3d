@@ -1,7 +1,7 @@
-import type { WatchDefinition } from '../engine/types'
+import { type WatchDefinition, withBalance } from '../engine/types'
 import { useViewer, type Focus, type Side } from '../store'
-import { SUBASSEMBLIES } from '../engine/subassemblies'
-import { WINDING_FR, frequencyLabel } from '../showcase/filter'
+import { subassembliesOf } from '../engine/subassemblies'
+import { WINDING_FR, frequencyLabel, reserveLabel } from '../showcase/filter'
 
 const hasRotor = (def: WatchDefinition) => def.arbors.some((a) => a.components.some((c) => c.kind === 'rotor'))
 
@@ -46,8 +46,8 @@ export function SidePanel({ def }: { def: WatchDefinition }) {
             {hasRotor(def) && <Toggle k="rotor" label="Rotor" />}
           </div>
         </Section>
-        <Subassemblies />
-        <Energy auto={hasRotor(def)} />
+        <Subassemblies def={def} />
+        <Energy auto={hasRotor(def)} quartz={def.caliber.winding === 'quartz'} balance={withBalance(def.regulator)} />
         <Specs def={def} />
         <Live def={def} />
       </aside>
@@ -93,7 +93,7 @@ function Toggle({ k, label }: { k: 'dial' | 'bridges' | 'rotor'; label: string }
   )
 }
 
-function Subassemblies() {
+function Subassemblies({ def }: { def: WatchDefinition }) {
   const hidden = useViewer((s) => s.hidden)
   const isolate = useViewer((s) => s.isolate)
   const xray = useViewer((s) => s.xray)
@@ -102,7 +102,7 @@ function Subassemblies() {
   return (
     <Section title="Sous-ensembles">
       <ul className="space-y-0.5">
-        {SUBASSEMBLIES.map((s) => {
+        {subassembliesOf(def).map((s) => {
           const off = !!hidden[s.id]
           const iso = isolate === s.id
           return (
@@ -147,7 +147,7 @@ function Subassemblies() {
   )
 }
 
-function Crown() {
+function Crown({ stopped }: { stopped: string }) {
   const pulled = useViewer((s) => s.crownPulled)
   const set = useViewer((s) => s.set)
   const hold = (dir: -1 | 1) => ({
@@ -177,14 +177,14 @@ function Crown() {
               Avancer ▶
             </button>
           </div>
-          <p className="mt-1.5 text-[11px] leading-snug text-mute">Stop-seconde : le balancier est bloqué. Maintenez pour faire glisser la chaussée et tourner les aiguilles.</p>
+          <p className="mt-1.5 text-[11px] leading-snug text-mute">Stop-seconde : {stopped}. Maintenez pour faire glisser la chaussée et tourner les aiguilles.</p>
         </>
       )}
     </div>
   )
 }
 
-function Energy({ auto }: { auto: boolean }) {
+function Energy({ auto, quartz, balance }: { auto: boolean; quartz: boolean; balance: boolean }) {
   const hud = useViewer((s) => s.hud)
   const wrist = useViewer((s) => s.wrist)
   const winding = useViewer((s) => s.winding)
@@ -192,21 +192,28 @@ function Energy({ auto }: { auto: boolean }) {
   const f = hud.reserveH / hud.reserveMaxH
   const start = () => set({ winding: true })
   const stop = () => set({ winding: false })
+  const years = (h: number) => (h / 8760).toLocaleString('fr-FR', { maximumFractionDigits: 1 })
   return (
     <Section title="Énergie">
       <div className="flex items-baseline justify-between text-xs text-mute">
-        <span>Réserve de marche</span>
+        <span>{quartz ? 'Pile' : 'Réserve de marche'}</span>
         <span className="font-serif text-lg text-[#f3eee6] tabular-nums">
-          {hud.reserveH.toFixed(1).replace('.', ',')} <span className="text-xs text-mute">/ {hud.reserveMaxH} h</span>
+          {quartz ? years(hud.reserveH) : hud.reserveH.toFixed(1).replace('.', ',')}{' '}
+          <span className="text-xs text-mute">/ {quartz ? `${years(hud.reserveMaxH)} ans` : `${hud.reserveMaxH} h`}</span>
         </span>
       </div>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
         <div className="h-full rounded-full bg-gradient-to-r from-[#8a6a2e] via-gold to-gold-soft transition-[width] duration-300" style={{ width: `${f * 100}%` }} />
       </div>
-      <div className="mt-2 flex items-baseline justify-between text-xs text-mute">
-        <span>Amplitude du balancier</span>
-        <span className="tabular-nums text-[#ece8e1]">{Math.round(hud.amplitudeDeg)}°</span>
-      </div>
+      {balance && (
+        <div className="mt-2 flex items-baseline justify-between text-xs text-mute">
+          <span>Amplitude du balancier</span>
+          <span className="tabular-nums text-[#ece8e1]">{Math.round(hud.amplitudeDeg)}°</span>
+        </div>
+      )}
+      {quartz ? (
+        <p className="mt-3 text-xs leading-snug text-mute">Rien à remonter : la pile alimente le circuit et le moteur pendant des années. La couronne ne sert qu'à la mise à l'heure.</p>
+      ) : (
       <div className={`mt-3 grid gap-2 ${auto ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <button
           disabled={useViewer.getState().crownPulled}
@@ -227,8 +234,11 @@ function Energy({ auto }: { auto: boolean }) {
           </button>
         )}
       </div>
-      {!hud.running && <p className="mt-2 text-xs text-rose-300">Ressort vide : la montre est arrêtée. Remontez-la.</p>}
-      <Crown />
+      )}
+      {!hud.running && !hud.phase.startsWith('stop') && (
+        <p className="mt-2 text-xs text-rose-300">{quartz ? 'Pile vide : la montre est arrêtée.' : 'Ressort vide : la montre est arrêtée. Remontez-la.'}</p>
+      )}
+      <Crown stopped={quartz ? "le circuit n'envoie plus d'impulsion au moteur" : balance ? 'le balancier est bloqué' : 'la roue glissante est freinée à l’arrêt'} />
     </Section>
   )
 }
@@ -238,7 +248,7 @@ function Specs({ def }: { def: WatchDefinition }) {
   const rows: [string, string][] = [
     ['Fréquence', frequencyLabel(def)],
     ['Remontage', WINDING_FR[c.winding]],
-    ['Réserve de marche', `${c.powerReserveH} h`],
+    [c.winding === 'quartz' ? 'Autonomie' : 'Réserve de marche', reserveLabel(def)],
     ['Rubis', `${c.jewels}`],
     c.sizeMm
       ? ['Dimensions · hauteur', `${c.sizeMm.map((v) => v.toLocaleString('fr-FR')).join(' × ')} · ${c.heightMm.toLocaleString('fr-FR')} mm`]
@@ -271,14 +281,30 @@ function Specs({ def }: { def: WatchDefinition }) {
 function Live({ def }: { def: WatchDefinition }) {
   const hud = useViewer((s) => s.hud)
   const hz = def.caliber.vph / 7200
-  const escRpm = (hz / def.regulator.escapeTeeth) * 60
-  const rows: [string, string][] = [
-    ['Balancier', `${hz.toLocaleString('fr-FR')} oscillations/s`],
-    ["Roue d'échappement", `${escRpm.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} tr/min`],
-    ['Trotteuse', def.hands.seconds ? `1 tour / 60 s · ${(def.caliber.vph / 3600).toLocaleString('fr-FR')} sauts/s` : 'aucune (heures et minutes)'],
-    ['Alternances comptées', hud.beats.toLocaleString('fr-FR')],
-    ['Temps simulé', `${hud.simTime.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`],
-  ]
+  const r = def.regulator
+  const n = (x: number, d = 1) => x.toLocaleString('fr-FR', { maximumFractionDigits: d })
+  const rows: [string, string][] =
+    r.type === 'spring-drive'
+      ? [
+          ['Roue glissante', `${n(r.glideHz)} tours/s`],
+          ['Quartz de référence', `${n(r.quartzHz, 0)} Hz`],
+          ['Trotteuse', 'glisse en continu, sans saut'],
+          ['Tours de roue glissante', hud.beats.toLocaleString('fr-FR')],
+        ]
+      : r.type === 'quartz'
+        ? [
+            ['Moteur pas à pas', `${n(r.stepsPerSecond)} pas/s`],
+            ['Quartz', `${n(r.quartzHz, 0)} Hz`],
+            ['Trotteuse', def.hands.seconds ? `1 saut par ${r.stepsPerSecond === 1 ? 'seconde' : `${n(1 / r.stepsPerSecond, 2)} s`}` : 'aucune (heures et minutes)'],
+            ['Pas comptés', hud.beats.toLocaleString('fr-FR')],
+          ]
+        : [
+            ['Balancier', `${n(hz)} oscillations/s`],
+            ["Roue d'échappement", `${n((hz / r.escapeTeeth) * 60)} tr/min`],
+            ['Trotteuse', def.hands.seconds ? `1 tour / 60 s · ${n(def.caliber.vph / 3600)} sauts/s` : 'aucune (heures et minutes)'],
+            ['Alternances comptées', hud.beats.toLocaleString('fr-FR')],
+          ]
+  rows.push(['Temps simulé', `${hud.simTime.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`])
   return (
     <Section title="En direct">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">

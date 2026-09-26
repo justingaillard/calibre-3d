@@ -8,6 +8,10 @@
 import { type Rational, ONE, mul, neg, rat, toNumber } from './rational'
 import { type Vec2, angleOf, dist, deg } from './geom2d'
 import { SwissLeverEscapement } from './escapement/swissLever'
+import { CoAxialEscapement } from './escapement/coAxial'
+import { SpringDriveRegulator } from './escapement/springDrive'
+import { QuartzRegulator } from './escapement/quartz'
+import type { Regulator } from './regulator'
 import type { ArborDef, ComponentDef, LinkDef, WatchDefinition } from './types'
 
 export type RootKind = 'escapement' | 'winding' | 'rotor' | 'static'
@@ -50,9 +54,13 @@ export interface CompiledMovement {
   arbors: CompiledArbor[]
   byId: Map<string, CompiledArbor>
   links: (LinkDef & { resolvedModule?: number })[]
-  escapement: SwissLeverEscapement
+  /** Organe régulateur (ancre suisse, co-axial, Spring Drive, quartz). */
+  escapement: Regulator
+  /** Géométrie de l'ancre suisse, ou du co-axial (null pour les autres régulateurs). */
+  lever: SwissLeverEscapement | null
+  coaxial: CoAxialEscapement | null
   frame: EscapementFrame
-  /** Tours de l'échappement par seconde (exact). */
+  /** Tours par seconde de la racine du rouage (exact, signé : négatif = sens horaire). */
   escapeTurnsPerSecond: Rational
   /** Heures de réserve par tour d'arbre de barillet. */
   hoursPerBarrelTurn: number
@@ -66,6 +74,8 @@ const toothCount = (c: ComponentDef): number => {
       return c.leaves
     case 'escape-wheel':
     case 'rotor':
+    case 'glide-wheel':
+    case 'motor-rotor':
       return 0
     default:
       return c.teeth
@@ -216,21 +226,48 @@ export function compileWatch(def: WatchDefinition): CompiledMovement {
     a.slip = { base, ratio: a.ratioN / byId.get(base)!.ratioN }
   }
 
-  // --- 4. Échappement (avant le calage : la roue impose sa phase) ---
+  // --- 4. Régulateur (avant le calage : la roue impose sa phase) ---
   const E = escapeArbor.pos
-  const B = reg.balanceAt
-  const dEP = SwissLeverEscapement.pivotDistance(reg.escapeRadius, reg.escapeTeeth, reg.toothLift)
-  const dEB = dist(E, B)
-  const leverLength = dEB - dEP
-  if (leverLength < 1.5 || leverLength > 5) throw new Error(`Distance ancre–balancier invalide : ${leverLength.toFixed(2)} mm`)
-  const escapement = new SwissLeverEscapement(reg, def.caliber.vph, leverLength)
-  const gamma = angleOf([B[0] - E[0], B[1] - E[1]]) - Math.PI / 2
-  const P: Vec2 = [E[0] - dEP * Math.sin(gamma), E[1] + dEP * Math.cos(gamma)]
-  const frame: EscapementFrame = { E, P, B, gamma }
+  let escapement: Regulator
+  let lever: SwissLeverEscapement | null = null
+  let coaxial: CoAxialEscapement | null = null
+  let frame: EscapementFrame
+  let escapeTurnsPerSecond: Rational
+  if (reg.type === 'swiss-lever') {
+    const B = reg.balanceAt
+    const dEP = SwissLeverEscapement.pivotDistance(reg.escapeRadius, reg.escapeTeeth, reg.toothLift)
+    const leverLength = dist(E, B) - dEP
+    if (leverLength < 1.5 || leverLength > 5) throw new Error(`Distance ancre–balancier invalide : ${leverLength.toFixed(2)} mm`)
+    escapement = lever = new SwissLeverEscapement(reg, def.caliber.vph, leverLength)
+    const gamma = angleOf([B[0] - E[0], B[1] - E[1]]) - Math.PI / 2
+    const P: Vec2 = [E[0] - dEP * Math.sin(gamma), E[1] + dEP * Math.cos(gamma)]
+    frame = { E, P, B, gamma }
+    escapeTurnsPerSecond = rat(def.caliber.vph, 7200 * reg.escapeTeeth)
+  } else if (reg.type === 'co-axial') {
+    // sens de la roue imposé par le rouage : la trotteuse (ou les minutes) doit tourner en sens horaire
+    const hand = byId.get(def.hands.seconds?.arbor ?? def.hands.minutes.arbor)
+    if (!hand) throw new Error('Co-axial : axe des aiguilles introuvable')
+    const dir = hand.ratioN < 0 ? 1 : -1
+    escapement = coaxial = new CoAxialEscapement(reg, def.caliber.vph, E, reg.palletAt, reg.balanceAt, dir)
+    const leverLength = coaxial.geometry.leverLength
+    if (leverLength < 1.2 || leverLength > 5) throw new Error(`Distance ancre–balancier invalide : ${leverLength.toFixed(2)} mm`)
+    frame = { E, P: coaxial.P, B: reg.balanceAt, gamma: coaxial.gamma }
+    escapeTurnsPerSecond = rat(dir * def.caliber.vph, 7200 * reg.escapeTeeth)
+  } else if (reg.type === 'spring-drive') {
+    escapement = new SpringDriveRegulator(reg)
+    frame = { E, P: E, B: E, gamma: 0 }
+    escapeTurnsPerSecond = rat(reg.glideHz, 1)
+  } else {
+    escapement = new QuartzRegulator(reg)
+    frame = { E, P: E, B: E, gamma: 0 }
+    // le rotor du moteur tourne en sens horaire : vitesse négative
+    escapeTurnsPerSecond = rat(-reg.stepsPerSecond * reg.stepDeg, 360)
+  }
+  const { gamma } = frame
 
   // --- 3. Calage des dentures (parcours depuis chaque racine) ---
   const escWheel = escapeArbor.components.find((c) => c.def.kind === 'escape-wheel')
-  if (escWheel) escWheel.offset = gamma + escapement.alpha0
+  if (escWheel) escWheel.offset = gamma + (lever?.alpha0 ?? coaxial?.alpha0 ?? 0)
   const phased = new Set<string>(escWheel ? [escWheel.key] : [])
   // chaque composant non encore calé d'un axe racine est pris comme référence
   for (const a of byId.values()) for (const c of a.components) if (a.root !== 'static' && a.ratio === ONE && !phased.has(c.key)) phased.add(c.key)
@@ -260,7 +297,6 @@ export function compileWatch(def: WatchDefinition): CompiledMovement {
     }
   }
 
-  const escapeTurnsPerSecond = rat(def.caliber.vph, 7200 * reg.escapeTeeth)
   const barrelDrum = [...byId.values()].find((a) => a.components.some((c) => c.def.kind === 'barrel'))
   const hoursPerBarrelTurn = barrelDrum ? 1 / (Math.abs(barrelDrum.ratioN) * toNumber(escapeTurnsPerSecond) * 3600) : 6
 
@@ -270,6 +306,8 @@ export function compileWatch(def: WatchDefinition): CompiledMovement {
     byId,
     links,
     escapement,
+    lever,
+    coaxial,
     frame,
     escapeTurnsPerSecond,
     hoursPerBarrelTurn,

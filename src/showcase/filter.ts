@@ -63,3 +63,10 @@ export function frequencyLabel(e: CatalogEntry) {
 }
 
 export const WINDING_FR = { manual: 'Manuel', automatic: 'Automatique', quartz: 'Quartz' } as const
+
+/** Réserve de marche, ou autonomie de la pile pour une montre à quartz (en années). */
+export function reserveLabel(e: CatalogEntry) {
+  const c = e.caliber
+  if (c.winding === 'quartz') return `≈ ${Math.round(c.powerReserveH / 8760).toLocaleString('fr-FR')} ans (pile)`
+  return `${c.powerReserveH} h`
+}

@@ -13,6 +13,7 @@
  * puis sur la dent), chute, puis tirage vers la butée. Les tables résultantes sont
  * évaluées en forme fermée à partir du temps simulé.
  */
+import type { BeatEvent, Regulator, RegulatorState } from '../regulator'
 import {
   type Vec2,
   add,
@@ -45,8 +46,11 @@ export interface SwissLeverSpec {
   toothLift?: number
   palletWidthDeg?: number
   clubWidthDeg?: number
-  /** Variante Chronergy : roue et ancre ajourées, efficacité accrue (visuel + fiche). */
-  variant?: 'classic' | 'chronergy'
+  /**
+   * Variante Chronergy : roue et ancre ajourées, efficacité accrue (visuel + fiche) ;
+   * silicium : roue d'échappement et ancre gravées dans le silicium (légères, sans huile).
+   */
+  variant?: 'classic' | 'chronergy' | 'silicium'
 }
 
 export interface EscapementGeometry {
@@ -74,27 +78,16 @@ interface SweepTable {
   psiDrop: number
 }
 
-export interface BeatEvent {
-  kind: 'unlock' | 'impulse' | 'drop'
-  /** Temps de marche τ (s) auquel l'événement se produit. */
-  tau: number
-  /** Palette concernée par la chute : 'entry' | 'exit'. */
-  pallet: 'entry' | 'exit'
-}
-
-export interface EscapementState {
-  phi: number // balancier (rad)
-  psi: number // ancre (rad)
-  alpha: number // roue d'échappement, absolu dans le repère d'échappement (rad)
-  alphaRel: number // avance cumulée depuis τ = 0 (rad) → racine du rouage
-  beat: number
-  phase: 'repos' | 'dégagement' | 'impulsion' | 'chute' | 'tirage'
-}
+export type { BeatEvent } from '../regulator'
+/** État de l'échappement (alias de l'état de régulateur générique). */
+export type EscapementState = RegulatorState
 
 const DROP_DURATION = 0.0009 // s — chute libre de la roue (≈1,5°)
 const DRAW_DURATION = 0.0014 // s — tirage de l'ancre jusqu'à la butée
 
-export class SwissLeverEscapement {
+export class SwissLeverEscapement implements Regulator {
+  readonly kind = 'swiss-lever' as const
+  readonly hasBalance = true
   readonly geometry: EscapementGeometry
   readonly frequencyHz: number // oscillations complètes par seconde
   readonly period: number
@@ -272,6 +265,10 @@ export class SwissLeverEscapement {
   }
 
   readonly psiGeom: (phi: number) => number
+
+  get advancePerPeriod(): number {
+    return this.advancePerOscillation
+  }
 
   /** Avance de la roue sur une oscillation complète (doit valoir un pas de denture). */
   get advancePerOscillation(): number {

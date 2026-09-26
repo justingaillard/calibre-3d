@@ -1,6 +1,16 @@
-import { defineComing } from '../engine/types'
+import { defineWatch } from '../engine/types'
 
-export default defineComing({
+/**
+ * Omega Speedmaster Moonwatch — calibre 3861 Co-Axial Master Chronometer (2021).
+ * Chronographe à remontage manuel, 21 600 alt/h, 50 h de réserve, 26 rubis, Ø 27 mm × 6,87 mm.
+ * Il remplace l'ancre suisse par l'échappement co-axial de George Daniels : trois palettes,
+ * impulsion directe sur le balancier une alternance sur deux. La roue co-axiale, moins dentée
+ * qu'une roue suisse, tourne plus vite : une roue intermédiaire s'insère donc entre la roue de
+ * secondes et l'échappement (ce qui inverse aussi son sens de rotation). Balancier libre sans
+ * raquette, spiral en silicium. Petite seconde à 9 h.
+ * Le mouvement de base est rendu ici ; le chronographe viendra avec l'atelier des complications.
+ */
+export default defineWatch({
   id: 'omega-speedmaster',
   model: {
     name: 'Speedmaster Moonwatch',
@@ -8,9 +18,20 @@ export default defineComing({
     family: 'chrono-sport',
     year: 1957,
     complications: ['chronographe'],
-    description: 'Chronographe à remontage manuel, lunette tachymétrique. Son calibre actuel utilise l’échappement Co-Axial, à comparer avec l’ancre suisse.',
+    description:
+      'Chronographe à remontage manuel, lunette tachymétrique. Son calibre actuel utilise l’échappement Co-Axial, à comparer avec l’ancre suisse.',
   },
-  caliber: { name: 'Calibre 3861 Co-Axial', winding: 'manual', regulation: 'co-axial', vph: 21600, powerReserveH: 50, jewels: 26, diameterMm: 27, heightMm: 6.9, year: 2021 },
+  caliber: {
+    name: 'Calibre 3861 Co-Axial',
+    winding: 'manual',
+    regulation: 'co-axial',
+    vph: 21600,
+    powerReserveH: 50,
+    jewels: 26,
+    diameterMm: 27,
+    heightMm: 6.87,
+    year: 2021,
+  },
   exterior: {
     case: { shape: 'round', width: 42, thickness: 13.2, metal: 'steel', lugWidth: 20, pushers: true },
     bezel: { kind: 'tachymeter', color: '#0c0d10' },
@@ -18,5 +39,312 @@ export default defineComing({
     hands: { style: 'baton', color: 'steel', lume: true, seconds: 'center' },
     strap: { kind: 'bracelet' },
   },
-  approximations: ['Hauteur et diamètre du 3861 approximatifs ; mouvement 3D prévu en phase 4.'],
+  regulator: {
+    type: 'co-axial',
+    escapeArbor: 'escape',
+    escapeTeeth: 9,
+    escapeRadius: 2.0,
+    liftAngleDeg: 30,
+    amplitudeFullDeg: 300,
+    amplitudeLowDeg: 190,
+    palletAt: [-1.305, -4.46],
+    balanceAt: [-4.636, -6.339],
+    balanceRadius: 4.5,
+    hairspringTurns: 13,
+    balanceArms: 2,
+    inertiaNuts: 4,
+    hairspring: 'silicium',
+    level: { escape: [0.9, 1.4], balance: [2.0, 2.24], roller: [0.78, 1.0] },
+  },
+  plate: { level: [-0.9, 0], radius: 13.5 },
+  arbors: [
+    {
+      id: 'barrel',
+      subassembly: 'energie',
+      info: {
+        fr: 'Barillet',
+        tech: 'Barillet',
+        role: "Il contient le ressort moteur : 50 heures de réserve, armées chaque jour par la couronne (pas de masse oscillante). Il fait un tour toutes les 8 heures.",
+        material: 'Laiton, denture taillée',
+        approximate: 'Denture de 96 dents plausible, non publiée',
+      },
+      place: { from: 'center', link: 'm-barrel-center', angleDeg: 80 },
+      span: [0.3, 1.55],
+      components: [{ id: 'drum', kind: 'barrel', teeth: 96, level: [0.3, 0.5], drumLevel: [0.3, 1.55] }],
+    },
+    {
+      id: 'barrel-arbor',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Arbre de barillet et roue de rochet',
+        tech: 'Rochet',
+        role: "L'arbre accroche le centre du ressort. La roue de rochet reçoit le remontage par la couronne ; le cliquet l'empêche de revenir en arrière.",
+        material: 'Acier, rochet colimaçonné',
+      },
+      place: { coaxial: 'barrel' },
+      span: [-0.4, 2.85],
+      components: [{ id: 'ratchet', kind: 'ratchet', teeth: 80, level: [2.65, 2.85] }],
+    },
+    {
+      id: 'center',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de centre',
+        tech: 'Grande moyenne',
+        role: "Entraînée par le barillet, elle fait exactement un tour par heure et porte, côté cadran, la chaussée qui entraîne l'aiguille des minutes.",
+        material: 'Laiton doré, pignon acier',
+      },
+      place: { at: [0, 0] },
+      span: [-1.2, 0.7],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 12, level: [0.3, 0.5] },
+        { id: 'wheel', kind: 'wheel', teeth: 80, level: [0.1, 0.22], crossings: 4 },
+      ],
+    },
+    {
+      id: 'third',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue moyenne',
+        tech: 'Troisième roue',
+        role: 'Mobile intermédiaire entre la roue de centre (1 tour/h) et la roue de secondes (1 tour/min), placée à la rencontre des deux entraxes.',
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { between: ['center', 'fourth'], links: ['m-center-third', 'm-third-fourth'], side: -1 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [0.1, 0.22] },
+        { id: 'wheel', kind: 'wheel', teeth: 75, level: [1.6, 1.72], crossings: 4 },
+      ],
+    },
+    {
+      id: 'fourth',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de secondes',
+        tech: 'Quatrième roue, petite seconde à 9 h',
+        role: "Elle fait un tour par minute. Son pivot traverse la platine à 9 h pour porter la petite seconde (au centre, la grande aiguille est celle du chronographe).",
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { at: [-6.394, 0] },
+      span: [-2.25, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [1.6, 1.72] },
+        { id: 'wheel', kind: 'wheel', teeth: 80, level: [1.8, 1.92], crossings: 5 },
+      ],
+    },
+    {
+      id: 'intermediate',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue intermédiaire',
+        tech: "Renvoi de l'échappement co-axial",
+        role: "Particularité des calibres co-axiaux d'Omega : la roue co-axiale a moins de dents qu'une roue suisse et doit tourner plus vite (20 tours par minute). Ce renvoi multiplie la vitesse et inverse le sens de rotation.",
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { from: 'fourth', link: 'm-fourth-intermediate', angleDeg: -55 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 8, level: [1.8, 1.92] },
+        { id: 'wheel', kind: 'wheel', teeth: 24, level: [1.55, 1.65], crossings: 0 },
+      ],
+    },
+    {
+      id: 'escape',
+      subassembly: 'echappement',
+      jeweled: true,
+      info: {
+        fr: 'Roue co-axiale',
+        tech: "Roue d'échappement à deux étages",
+        role: "Deux roues sur le même axe : la grande roue est bloquée par les palettes de repos et pousse directement la pierre du plateau du balancier ; la petite roue, juste en dessous (côté cadran), pousse la palette d'impulsion de l'ancre. Elle avance d'une dent par oscillation, en tournant en sens horaire (vue côté cadran).",
+        material: 'Acier',
+        approximate: 'Nombre de dents (9) et forme des dents reconstitués : non publiés',
+      },
+      place: { from: 'intermediate', link: 'm-intermediate-escape', angleDeg: -60 },
+      span: [0, 1.95],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 12, level: [1.55, 1.65] },
+        { id: 'wheel', kind: 'escape-wheel', level: [0.9, 1.4] },
+      ],
+    },
+    {
+      id: 'cannon',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Chaussée',
+        tech: 'Pignon de chaussée',
+        role: "Montée à friction sur l'axe de la roue de centre : elle tourne avec lui en marche, mais peut glisser quand on met la montre à l'heure. Elle porte l'aiguille des minutes.",
+        material: 'Acier',
+      },
+      place: { coaxial: 'center' },
+      span: [-2.1, -0.9],
+      components: [{ id: 'pinion', kind: 'cannon', leaves: 12, level: [-1.2, -1.05], tube: [-2.1, -0.9] }],
+    },
+    {
+      id: 'minute',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue de minuterie',
+        tech: 'Renvoi de minuterie',
+        role: 'Réduit la rotation de la chaussée pour entraîner la roue des heures : 36/12 × 40/10 = 12 tours de minutes pour 1 tour des heures.',
+        material: 'Laiton',
+      },
+      place: { from: 'cannon', link: 'm-cannon-minute', angleDeg: 35 },
+      span: [-1.45, -0.9],
+      components: [
+        { id: 'wheel', kind: 'wheel', teeth: 36, level: [-1.2, -1.08], crossings: 0, material: 'brass' },
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [-1.42, -1.27] },
+      ],
+    },
+    {
+      id: 'hour',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue des heures',
+        tech: 'Roue à canon',
+        role: "Tourne librement autour de la chaussée et fait un tour en 12 heures. Son canon porte l'aiguille des heures.",
+        material: 'Laiton',
+      },
+      place: { coaxial: 'center' },
+      span: [-1.95, -1.3],
+      components: [{ id: 'wheel', kind: 'hour-wheel', teeth: 40, level: [-1.42, -1.3], tube: [-1.95, -1.3] }],
+    },
+    {
+      id: 'crown-wheel',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Roue de couronne',
+        tech: 'Roue de couronne',
+        role: 'Transmet la rotation de la tige de remontoir (par une denture en contrate) à la roue de rochet : chaque jour, on remonte la Speedmaster à la main.',
+        material: 'Acier colimaçonné',
+      },
+      place: { from: 'barrel-arbor', link: 'm-ratchet-crown', angleDeg: -49.3 },
+      span: [2.6, 2.9],
+      components: [{ id: 'wheel', kind: 'crown-wheel', teeth: 30, level: [2.65, 2.85] }],
+    },
+  ],
+  links: [
+    { id: 'm-barrel-center', kind: 'mesh', a: 'barrel.drum', b: 'center.pinion', module: 0.11 },
+    { id: 'm-center-third', kind: 'mesh', a: 'center.wheel', b: 'third.pinion', module: 0.1 },
+    { id: 'm-third-fourth', kind: 'mesh', a: 'third.wheel', b: 'fourth.pinion', module: 0.065 },
+    { id: 'm-fourth-intermediate', kind: 'mesh', a: 'fourth.wheel', b: 'intermediate.pinion', module: 0.065 },
+    { id: 'm-intermediate-escape', kind: 'mesh', a: 'intermediate.wheel', b: 'escape.pinion', module: 0.07 },
+    { id: 'f-center-cannon', kind: 'friction', a: 'center.wheel', b: 'cannon.pinion' },
+    { id: 'm-cannon-minute', kind: 'mesh', a: 'cannon.pinion', b: 'minute.wheel', module: 0.1 },
+    { id: 'm-minute-hour', kind: 'mesh', a: 'minute.pinion', b: 'hour.wheel', module: 'fit' },
+    { id: 'm-ratchet-crown', kind: 'mesh', a: 'barrel-arbor.ratchet', b: 'crown-wheel.wheel', module: 0.105 },
+  ],
+  hands: {
+    hours: { arbor: 'hour', style: 'baton', length: 8.2, level: -1.97 },
+    minutes: { arbor: 'cannon', style: 'baton', length: 12.0, level: -2.08 },
+    seconds: { arbor: 'fourth', style: 'needle', length: 3.2, level: -2.2 },
+  },
+  dial: { level: -1.86, radius: 13.9, color: 'black-matte' },
+  bridges: [
+    {
+      id: 'balance-bridge',
+      kind: 'balance-bridge',
+      info: {
+        fr: 'Pont de balancier',
+        tech: 'Pont de balancier traversant',
+        role: "Tient le balancier par-dessus, fixé de part et d'autre : plus rigide qu'un coq, il garde le balancier libre bien centré.",
+        material: 'Maillechort',
+      },
+      holds: ['@balance'],
+      feet: [
+        [-10.4, -3.6],
+        [-0.8, -10.9],
+      ],
+      screws: [
+        [-10.4, -3.6],
+        [-0.8, -10.9],
+      ],
+      level: [2.5, 2.95],
+      width: 2.5,
+      finish: 'cotes',
+    },
+    {
+      id: 'train-bridge',
+      info: {
+        fr: 'Pont de rouage',
+        tech: 'Pont de finissage',
+        role: "Tient les pivots supérieurs des roues moyenne, de secondes, intermédiaire et de la roue co-axiale.",
+        material: 'Maillechort',
+      },
+      holds: ['third', 'fourth', 'intermediate', 'escape'],
+      feet: [
+        [-10.6, 2.6],
+        [1.6, -3.0],
+      ],
+      screws: [
+        [-10.2, 2.4],
+        [1.3, -2.8],
+      ],
+      level: [2.0, 2.6],
+      width: 3.2,
+      avoid: [
+        { at: '@balance', radius: 4.85 },
+        { at: 'balance-bridge', radius: 0.3 },
+      ],
+      finish: 'cotes',
+    },
+    {
+      id: 'barrel-bridge',
+      info: {
+        fr: 'Pont de barillet',
+        role: 'Maintient le barillet et porte la roue de rochet et la roue de couronne.',
+        material: 'Maillechort',
+      },
+      holds: ['barrel-arbor', 'crown-wheel'],
+      pads: [{ at: 'barrel-arbor', radius: 5.3 }],
+      feet: [
+        [-4.0, 10.2],
+        [9.6, 6.4],
+        [4.2, 11.6],
+      ],
+      screws: [
+        [-3.6, 9.8],
+        [9.1, 6.0],
+        [4.0, 11.1],
+      ],
+      level: [2.0, 2.6],
+      width: 3.4,
+      avoid: [
+        { at: 'train-bridge', radius: 0.14 },
+        { at: [6.0, 0], radius: 0.8 },
+      ],
+      finish: 'cotes',
+    },
+    {
+      id: 'pallet-bridge',
+      info: {
+        fr: "Pont d'ancre",
+        role: "Petit pont qui tient le pivot supérieur de l'ancre co-axiale.",
+        material: 'Maillechort',
+      },
+      holds: ['@pallet'],
+      feet: [[2.2, -6.6]],
+      screws: [[2.2, -6.6]],
+      level: [1.55, 1.95],
+      width: 1.5,
+      finish: 'cotes',
+    },
+  ],
+  winding: {
+    stem: { level: 2.3, from: 5.3, to: 14.6 },
+    windingPinionX: 6.0,
+  },
+  approximations: [
+    'Caractéristiques publiques : remontage manuel, 21 600 alt/h, 50 h de réserve, 26 rubis, Ø 27 mm × 6,87 mm, échappement co-axial, spiral en silicium, balancier libre, petite seconde à 9 h.',
+    "Échappement co-axial reconstitué : le principe (trois palettes, impulsion directe une alternance sur deux, un pas par oscillation), l'angle de levée (≈ 30°) et la présence d'une roue intermédiaire sont publiés ; le nombre de dents (9) et la forme des dents et des palettes ne le sont pas. Ils sont construits pour que la séquence fonctionne sans interpénétration (vérifié par les tests).",
+    "Implantation reconstituée (le plan du calibre n'est pas public) : positions des mobiles, formes des ponts et dentures plausibles, rapports exacts (1 tour/h, 1 tour/min, 21 600 alt/h).",
+    'Mouvement de base seulement : le chronographe (roue à colonnes, embrayage vertical, compteurs) viendra avec l’atelier des complications (phase 5).',
+  ],
 })

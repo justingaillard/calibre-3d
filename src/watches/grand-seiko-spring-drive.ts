@@ -1,6 +1,15 @@
-import { defineComing } from '../engine/types'
+import { defineWatch } from '../engine/types'
 
-export default defineComing({
+/**
+ * Grand Seiko Spring Drive — calibre 9R65 (2004).
+ * Un ressort de barillet entraîne le rouage comme dans une montre mécanique, mais au bout du
+ * rouage il n'y a ni échappement ni balancier : une « roue glissante » (rotor aimanté d'une
+ * petite génératrice) tourne à 8 tours par seconde, freinée par un circuit qui la cale sur
+ * un quartz de 32 768 Hz. La trotteuse glisse sans aucun saut, et le mouvement est silencieux.
+ * 30 rubis, 72 h de réserve, remontage automatique (levier à cliquets « Magic Lever »).
+ * L'implantation est reconstituée (le plan du calibre n'est pas public).
+ */
+export default defineWatch({
   id: 'grand-seiko-spring-drive',
   model: {
     name: 'Grand Seiko Spring Drive',
@@ -8,9 +17,20 @@ export default defineComing({
     family: 'sport',
     year: 2004,
     complications: ['date', 'reserve-de-marche'],
-    description: 'Un ressort mécanique entraîne le rouage, mais la cadence est tenue par un régulateur électromagnétique piloté par quartz : la trotteuse glisse sans aucun à-coup.',
+    description:
+      'Un ressort mécanique entraîne le rouage, mais la cadence est tenue par un régulateur électromagnétique piloté par quartz : la trotteuse glisse sans aucun à-coup.',
   },
-  caliber: { name: 'Calibre 9R65 Spring Drive', winding: 'automatic', regulation: 'spring-drive', vph: 0, powerReserveH: 72, jewels: 30, diameterMm: 30, heightMm: 5.1, year: 2004 },
+  caliber: {
+    name: 'Calibre 9R65 Spring Drive',
+    winding: 'automatic',
+    regulation: 'spring-drive',
+    vph: 0,
+    powerReserveH: 72,
+    jewels: 30,
+    diameterMm: 30,
+    heightMm: 5.1,
+    year: 2004,
+  },
   exterior: {
     case: { shape: 'round', width: 41, thickness: 12.5, metal: 'titanium', lugWidth: 21 },
     bezel: { kind: 'plain' },
@@ -18,5 +38,395 @@ export default defineComing({
     hands: { style: 'dauphine', color: 'steel', seconds: 'center', secondsColor: '#2d4fa8' },
     strap: { kind: 'bracelet' },
   },
-  approximations: ['Dimensions du 9R65 approximatives ; mouvement 3D prévu en phase 4.'],
+  regulator: {
+    type: 'spring-drive',
+    escapeArbor: 'glide',
+    glideHz: 8,
+    quartzHz: 32768,
+    coils: [
+      [-7.74, -9.61],
+      [-1.6, -10.69],
+    ],
+    chipAt: [4.0, -8.6],
+    quartzAt: [7.7, -7.1],
+    level: [0.3, 1.3],
+  },
+  plate: { level: [-0.9, 0], radius: 14.8 },
+  arbors: [
+    {
+      id: 'barrel',
+      subassembly: 'energie',
+      info: {
+        fr: 'Barillet',
+        tech: 'Barillet à ressort « Spron »',
+        role: "Il contient le ressort moteur, dans un alliage développé par Seiko pour sa résistance et son élasticité : 72 heures de réserve. Il fait un tour toutes les 8 heures. Dans un Spring Drive, c'est lui — et non une pile — qui fournit toute l'énergie.",
+        material: 'Laiton, ressort en alliage Spron',
+        approximate: 'Denture de 96 dents plausible, non publiée',
+      },
+      place: { from: 'center', link: 'm-barrel-center', angleDeg: 78 },
+      span: [0.3, 1.55],
+      components: [{ id: 'drum', kind: 'barrel', teeth: 96, level: [0.3, 0.5], drumLevel: [0.3, 1.55] }],
+    },
+    {
+      id: 'barrel-arbor',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Arbre de barillet et roue de rochet',
+        tech: 'Rochet',
+        role: "L'arbre accroche le centre du ressort. La roue de rochet reçoit le remontage (couronne ou masse oscillante) ; le cliquet l'empêche de revenir en arrière.",
+        material: 'Acier, rochet colimaçonné',
+      },
+      place: { coaxial: 'barrel' },
+      span: [-0.4, 2.85],
+      components: [{ id: 'ratchet', kind: 'ratchet', teeth: 80, level: [2.65, 2.85] }],
+    },
+    {
+      id: 'center',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de centre',
+        tech: 'Grande moyenne',
+        role: "Premier mobile du rouage, entraîné par le barillet. Elle fait exactement un tour par heure et porte, côté cadran, la chaussée qui entraîne l'aiguille des minutes.",
+        material: 'Laiton doré, pignon acier',
+      },
+      place: { at: [0, 0] },
+      span: [-1.2, 0.7],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 12, level: [0.3, 0.5] },
+        { id: 'wheel', kind: 'wheel', teeth: 80, level: [0.1, 0.22], crossings: 4 },
+      ],
+    },
+    {
+      id: 'third',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue moyenne',
+        tech: 'Troisième roue',
+        role: 'Mobile intermédiaire qui multiplie la vitesse entre la roue de centre (1 tour/h) et la roue de secondes (1 tour/min).',
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { from: 'center', link: 'm-center-third', angleDeg: 150 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [0.1, 0.22] },
+        { id: 'wheel', kind: 'wheel', teeth: 75, level: [1.6, 1.72], crossings: 4 },
+      ],
+    },
+    {
+      id: 'fourth',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Roue de secondes',
+        tech: 'Quatrième roue, seconde au centre',
+        role: "Elle fait un tour par minute et porte la trotteuse au centre du cadran. Ici, elle tourne d'un mouvement parfaitement continu : pas d'échappement, donc pas de saut.",
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { at: [0, 0] },
+      span: [-2.25, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [1.6, 1.72] },
+        { id: 'wheel', kind: 'wheel', teeth: 80, level: [1.8, 1.92], crossings: 5 },
+      ],
+    },
+    {
+      id: 'fifth',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Cinquième roue',
+        tech: 'Roue intermédiaire du régulateur',
+        role: 'Au-delà de la roue de secondes, le rouage continue de multiplier la vitesse : il faut 480 tours de roue glissante pour un tour de trotteuse.',
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles (rapport total exact : 480), non publiés',
+      },
+      place: { from: 'fourth', link: 'm-fourth-fifth', angleDeg: 250 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [1.8, 1.92] },
+        { id: 'wheel', kind: 'wheel', teeth: 60, level: [0.9, 1.02], crossings: 4 },
+      ],
+    },
+    {
+      id: 'sixth',
+      subassembly: 'finissage',
+      jeweled: true,
+      info: {
+        fr: 'Sixième roue',
+        tech: 'Roue de la roue glissante',
+        role: 'Dernier mobile avant le régulateur : elle entraîne le pignon de la roue glissante, qui tourne 8 fois par seconde.',
+        material: 'Laiton doré, pignon acier',
+        approximate: 'Nombres de dents plausibles, non publiés',
+      },
+      place: { from: 'fifth', link: 'm-fifth-sixth', angleDeg: 220 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [0.9, 1.02] },
+        { id: 'wheel', kind: 'wheel', teeth: 100, level: [1.4, 1.5], crossings: 5 },
+      ],
+    },
+    {
+      id: 'glide',
+      subassembly: 'regulation',
+      jeweled: true,
+      info: {
+        fr: 'Roue glissante',
+        tech: 'Rotor du régulateur « Tri-synchro »',
+        role: "L'organe réglant du Spring Drive, à la place du balancier : un rotor aimanté qui tourne à vitesse constante, 8 tours par seconde. Il joue trois rôles à la fois : il produit le courant (génératrice), il sert de référence mesurée par le circuit, et il est freiné par ses propres bobines.",
+        material: 'Aimants permanents, roue et pignon acier',
+        approximate: 'Forme simplifiée (disque aimanté sous une roue à six bras)',
+      },
+      place: { from: 'sixth', link: 'm-sixth-glide', angleDeg: 250 },
+      span: [0, 2.0],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [1.4, 1.5] },
+        { id: 'rotor', kind: 'glide-wheel', level: [0.55, 1.15], radius: 2.0 },
+      ],
+    },
+    {
+      id: 'cannon',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Chaussée',
+        tech: 'Pignon de chaussée',
+        role: "Montée à friction sur l'axe de la roue de centre : elle tourne avec lui en marche, mais peut glisser quand on met la montre à l'heure. Elle porte l'aiguille des minutes.",
+        material: 'Acier',
+      },
+      place: { coaxial: 'center' },
+      span: [-2.1, -0.9],
+      components: [{ id: 'pinion', kind: 'cannon', leaves: 12, level: [-1.2, -1.05], tube: [-2.1, -0.9] }],
+    },
+    {
+      id: 'minute',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue de minuterie',
+        tech: 'Renvoi de minuterie',
+        role: 'Réduit la rotation de la chaussée pour entraîner la roue des heures : 36/12 × 40/10 = 12 tours de minutes pour 1 tour des heures.',
+        material: 'Laiton',
+      },
+      place: { from: 'cannon', link: 'm-cannon-minute', angleDeg: 215 },
+      span: [-1.45, -0.9],
+      components: [
+        { id: 'wheel', kind: 'wheel', teeth: 36, level: [-1.2, -1.08], crossings: 0, material: 'brass' },
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [-1.42, -1.27] },
+      ],
+    },
+    {
+      id: 'hour',
+      subassembly: 'minuterie',
+      info: {
+        fr: 'Roue des heures',
+        tech: 'Roue à canon',
+        role: "Tourne librement autour de la chaussée et fait un tour en 12 heures. Son canon porte l'aiguille des heures.",
+        material: 'Laiton',
+      },
+      place: { coaxial: 'center' },
+      span: [-1.95, -1.3],
+      components: [{ id: 'wheel', kind: 'hour-wheel', teeth: 40, level: [-1.42, -1.3], tube: [-1.95, -1.3] }],
+    },
+    {
+      id: 'crown-wheel',
+      subassembly: 'remontage',
+      info: {
+        fr: 'Roue de couronne',
+        tech: 'Roue de couronne',
+        role: 'Transmet la rotation de la tige de remontoir (par une denture en contrate) à la roue de rochet.',
+        material: 'Acier colimaçonné',
+      },
+      place: { from: 'barrel-arbor', link: 'm-ratchet-crown', angleDeg: -49.3 },
+      span: [2.6, 2.9],
+      components: [{ id: 'wheel', kind: 'crown-wheel', teeth: 30, level: [2.65, 2.85] }],
+    },
+    {
+      id: 'rotor',
+      subassembly: 'automatique',
+      info: {
+        fr: 'Masse oscillante',
+        tech: 'Rotor sur roulement à billes',
+        role: 'Demi-disque lourd qui pivote au moindre mouvement du poignet et remonte le ressort dans les deux sens de rotation.',
+        material: 'Métal lourd',
+      },
+      place: { at: [0, 0] },
+      span: [3.0, 4.05],
+      components: [
+        { id: 'weight', kind: 'rotor', level: [3.55, 3.85], radius: 14.2 },
+        { id: 'pinion', kind: 'pinion', leaves: 12, level: [3.05, 3.17] },
+      ],
+    },
+    {
+      id: 'reverser',
+      subassembly: 'automatique',
+      jeweled: true,
+      info: {
+        fr: 'Remontage bidirectionnel',
+        tech: 'Levier à cliquets « Magic Lever » (représenté par un inverseur)',
+        role: "Seiko remonte le ressort avec un levier à deux cliquets mené par un excentrique de la masse : il pousse la roue de remontage dans les deux sens de rotation. On le représente ici par un inverseur à cliquets, qui produit le même effet : le remontage est bidirectionnel.",
+        material: 'Acier',
+        approximate: 'Le levier à cliquets réel est représenté par un inverseur à cliquets',
+      },
+      place: { between: ['rotor', 'reduction'], links: ['m-rotor-reverser', 'm-reverser-reduction'], side: 1 },
+      span: [2.85, 3.2],
+      components: [{ id: 'wheel', kind: 'wheel', teeth: 36, level: [3.05, 3.17], crossings: 4 }],
+    },
+    {
+      id: 'reverser-out',
+      subassembly: 'automatique',
+      oneWayFrom: 'reverser',
+      info: {
+        fr: 'Sortie du remontage',
+        role: 'Ne transmet qu’un seul sens de rotation vers la réduction.',
+        material: 'Acier',
+      },
+      place: { coaxial: 'reverser' },
+      span: [2.85, 3.05],
+      components: [{ id: 'pinion', kind: 'pinion', leaves: 8, level: [2.9, 3.0] }],
+    },
+    {
+      id: 'reduction',
+      subassembly: 'automatique',
+      jeweled: true,
+      info: {
+        fr: 'Roue de réduction',
+        tech: 'Renvoi de remontage automatique',
+        role: 'Démultiplie fortement la rotation de la masse jusqu’à la roue de rochet.',
+        material: 'Laiton doré',
+        approximate: 'Rapport de démultiplication plausible',
+      },
+      place: { from: 'barrel-arbor', link: 'm-ratchet-reduction', angleDeg: 215 },
+      span: [2.6, 3.2],
+      components: [
+        { id: 'pinion', kind: 'pinion', leaves: 10, level: [2.65, 2.85] },
+        { id: 'wheel', kind: 'wheel', teeth: 48, level: [2.9, 3.0], crossings: 4 },
+      ],
+    },
+  ],
+  links: [
+    { id: 'm-barrel-center', kind: 'mesh', a: 'barrel.drum', b: 'center.pinion', module: 0.11 },
+    { id: 'm-center-third', kind: 'mesh', a: 'center.wheel', b: 'third.pinion', module: 0.1 },
+    { id: 'm-third-fourth', kind: 'mesh', a: 'third.wheel', b: 'fourth.pinion', module: 'fit' },
+    { id: 'm-fourth-fifth', kind: 'mesh', a: 'fourth.wheel', b: 'fifth.pinion', module: 0.1 },
+    { id: 'm-fifth-sixth', kind: 'mesh', a: 'fifth.wheel', b: 'sixth.pinion', module: 0.07 },
+    { id: 'm-sixth-glide', kind: 'mesh', a: 'sixth.wheel', b: 'glide.pinion', module: 0.05 },
+    { id: 'f-center-cannon', kind: 'friction', a: 'center.wheel', b: 'cannon.pinion' },
+    { id: 'm-cannon-minute', kind: 'mesh', a: 'cannon.pinion', b: 'minute.wheel', module: 0.1 },
+    { id: 'm-minute-hour', kind: 'mesh', a: 'minute.pinion', b: 'hour.wheel', module: 'fit' },
+    { id: 'm-ratchet-crown', kind: 'mesh', a: 'barrel-arbor.ratchet', b: 'crown-wheel.wheel', module: 0.105 },
+    { id: 'm-ratchet-reduction', kind: 'mesh', a: 'barrel-arbor.ratchet', b: 'reduction.pinion', module: 0.105 },
+    { id: 'm-rotor-reverser', kind: 'mesh', a: 'rotor.pinion', b: 'reverser.wheel', module: 0.1 },
+    { id: 'm-reverser-reduction', kind: 'mesh', a: 'reverser-out.pinion', b: 'reduction.wheel', module: 0.1 },
+  ],
+  hands: {
+    hours: { arbor: 'hour', style: 'dauphine', length: 9.0, level: -1.97 },
+    minutes: { arbor: 'cannon', style: 'dauphine', length: 13.0, level: -2.08 },
+    seconds: { arbor: 'fourth', style: 'needle', length: 13.6, level: -2.2 },
+  },
+  dial: { level: -1.86, radius: 15.3, color: 'silver-sunburst' },
+  bridges: [
+    {
+      id: 'train-bridge',
+      info: {
+        fr: 'Pont de rouage',
+        tech: 'Pont de finissage',
+        role: 'Tient les pivots supérieurs des roues moyenne, de secondes et de la cinquième roue.',
+        material: 'Maillechort',
+      },
+      holds: ['fourth', 'third', 'fifth'],
+      feet: [
+        [-8.6, 4.2],
+        [3.2, -4.4],
+      ],
+      screws: [
+        [-8.2, 4.0],
+        [2.9, -4.1],
+      ],
+      level: [2.0, 2.6],
+      width: 3.4,
+      avoid: [{ at: 'glide', radius: 2.4 }],
+      finish: 'cotes',
+    },
+    {
+      id: 'regulator-bridge',
+      info: {
+        fr: 'Pont du régulateur',
+        role: 'Tient la sixième roue et la roue glissante au-dessus de leurs bobines.',
+        material: 'Maillechort',
+      },
+      holds: ['sixth', 'glide'],
+      feet: [
+        [-7.9, -5.6],
+        [-0.6, -8.4],
+      ],
+      screws: [
+        [-7.5, -5.7],
+        [-0.8, -8.0],
+      ],
+      level: [2.0, 2.5],
+      width: 2.8,
+      avoid: [{ at: 'train-bridge', radius: 0.2 }],
+      finish: 'cotes',
+    },
+    {
+      id: 'barrel-bridge',
+      info: {
+        fr: 'Pont de barillet',
+        role: 'Maintient le barillet et porte la roue de rochet et la roue de couronne.',
+        material: 'Maillechort',
+      },
+      holds: ['barrel-arbor', 'crown-wheel'],
+      pads: [{ at: 'barrel-arbor', radius: 5.4 }],
+      feet: [
+        [-4.0, 11.4],
+        [10.4, 6.9],
+        [4.8, 12.8],
+      ],
+      screws: [
+        [-3.6, 10.9],
+        [9.9, 6.5],
+        [4.6, 12.3],
+      ],
+      level: [2.0, 2.6],
+      width: 3.6,
+      avoid: [
+        { at: 'train-bridge', radius: 0.14 },
+        { at: [6.2, 0], radius: 0.8 },
+      ],
+      finish: 'cotes',
+    },
+    {
+      id: 'auto-bridge',
+      info: {
+        fr: "Pont d'automatique",
+        role: "Porte l'axe de la masse oscillante et le train de remontage automatique.",
+        material: 'Maillechort',
+      },
+      holds: ['rotor', 'reverser', 'reduction'],
+      feet: [
+        [-8.8, 6.9],
+        [5.6, -3.8],
+      ],
+      screws: [
+        [-8.4, 6.5],
+        [5.2, -3.5],
+      ],
+      level: [3.2, 3.42],
+      width: 3.6,
+      finish: 'perlage',
+    },
+  ],
+  winding: {
+    stem: { level: 2.3, from: 5.4, to: 16.2 },
+    windingPinionX: 6.2,
+  },
+  approximations: [
+    'Caractéristiques publiques : régulateur Spring Drive (roue glissante à 8 tours/s, quartz de 32 768 Hz), 30 rubis, 72 h de réserve, remontage automatique, introduit en 2004. Dimensions (Ø 30 mm × 5,1 mm) indicatives.',
+    "Implantation reconstituée (le plan du calibre n'est pas public) : positions des mobiles, formes des ponts et dentures plausibles, rapports exacts (1 tour/h, 1 tour/min, 480 tours de roue glissante par tour de trotteuse).",
+    'Régulateur stylisé : roue glissante (disque aimanté sous une roue à six bras), deux bobines, circuit intégré et quartz ; leur forme et leur nombre réels ne sont pas publiés en détail.',
+    'Remontage « Magic Lever » (levier à deux cliquets) représenté par un inverseur à cliquets : même effet, remontage dans les deux sens.',
+    'Indicateur de réserve de marche et date : ajoutés avec l’atelier des complications (phase 5).',
+  ],
 })

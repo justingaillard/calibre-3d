@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import type { CompiledMovement } from '../engine/compile'
 import type { Chain, FlowEdge } from '../engine/flow'
-import type { Subassembly } from '../engine/types'
+import { type Subassembly, withBalance } from '../engine/types'
 import { SUB_COLOR } from '../engine/subassemblies'
 
 type V3 = [number, number, number]
@@ -66,15 +66,38 @@ export function buildFlowArrows(
   const pointOf = (id: string, role: 'out' | 'in'): V3 => {
     const a = cm.byId.get(id)
     if (a) return [a.pos[0], a.pos[1], arborLevel(id) + lift]
-    switch (id) {
-      case 'ancre':
-        return [P[0], P[1], midLevel(reg.level.escape) + lift]
-      case 'balancier':
-        return [B[0], B[1], (role === 'in' ? midLevel(reg.level.roller) : midLevel(reg.level.balance)) + lift]
-      case 'spiral': {
-        const [x, y] = rot(1.4, 0)
-        return [B[0] + x, B[1] + y, reg.level.balance[1] + 0.2]
+    if (withBalance(reg)) {
+      switch (id) {
+        case 'ancre':
+          return [P[0], P[1], midLevel(reg.level.escape) + lift]
+        case 'balancier':
+          return [B[0], B[1], (role === 'in' ? midLevel(reg.level.roller) : midLevel(reg.level.balance)) + lift]
+        case 'spiral': {
+          const [x, y] = rot(1.4, 0)
+          return [B[0] + x, B[1] + y, reg.level.balance[1] + 0.2]
+        }
       }
+    } else {
+      // régulateurs électroniques : bobines, circuit, quartz, pile
+      const z = reg.level[0]
+      switch (id) {
+        case 'bobines': {
+          const c = reg.type === 'spring-drive' ? reg.coils : []
+          const cx = c.reduce((s2, q) => s2 + q[0], 0) / Math.max(1, c.length)
+          const cy = c.reduce((s2, q) => s2 + q[1], 0) / Math.max(1, c.length)
+          return [cx, cy, midLevel(reg.level) + lift]
+        }
+        case 'bobine':
+          return reg.type === 'quartz' ? [reg.coilAt[0], reg.coilAt[1], z + 0.7 + lift] : [0, 0, 0]
+        case 'circuit':
+          return [reg.chipAt[0], reg.chipAt[1], z + 0.45 + lift]
+        case 'quartz':
+          return [reg.quartzAt[0], reg.quartzAt[1], z + 0.6 + lift]
+        case 'pile':
+          return reg.type === 'quartz' ? [reg.batteryAt[0], reg.batteryAt[1], midLevel(reg.level) + lift] : [0, 0, 0]
+      }
+    }
+    switch (id) {
       case 'aiguilles':
         return [0.9, 0.9, def.hands.minutes.level - 0.25]
       case 'tige':
@@ -104,25 +127,44 @@ export function buildFlowArrows(
         [Bp[0], Bp[1], zb],
       ]
     }
-    if (e.kind === 'échappement') {
-      const stone = cm.escapement.geometry.entryStone
-      const sx = (stone[0][0] + stone[1][0]) / 2
-      const sy = (stone[0][1] + stone[1][1]) / 2
-      const [wx, wy] = rot(sx, sy)
+    if (e.kind === 'échappement' && withBalance(reg)) {
       const z = midLevel(reg.level.escape) + lift
+      // point de passage : la palette de repos (ancre suisse : palette d'entrée)
+      let w: [number, number]
+      if (cm.lever) {
+        const stone = cm.lever.geometry.entryStone
+        w = rot((stone[0][0] + stone[1][0]) / 2, (stone[0][1] + stone[1][1]) / 2)
+        w = [E[0] + w[0], E[1] + w[1]]
+      } else {
+        const s2 = cm.coaxial!.geometry.lockPlus
+        const [lx, ly] = rot(s2.reduce((a2, q) => a2 + q[0], 0) / s2.length, s2.reduce((a2, q) => a2 + q[1], 0) / s2.length)
+        w = [P[0] + lx, P[1] + ly]
+      }
       return [
         [E[0], E[1], z],
-        [E[0] + wx, E[1] + wy, z],
+        [w[0], w[1], z],
         [P[0], P[1], z],
       ]
     }
-    if (e.kind === 'impulsion') {
-      const g = cm.escapement.geometry
-      const [fx, fy] = rot(0, g.leverLength - g.pinRadius)
+    if (e.kind === 'impulsion' && withBalance(reg)) {
+      if (e.from !== 'ancre') {
+        // co-axial : la grande roue pousse directement la pierre du plateau
+        const z = midLevel(reg.level.escape) + lift
+        const d = Math.hypot(B[0] - E[0], B[1] - E[1])
+        const R = reg.escapeRadius
+        return [
+          [E[0], E[1], z],
+          [E[0] + ((B[0] - E[0]) * R) / d, E[1] + ((B[1] - E[1]) * R) / d, z],
+          [B[0], B[1], z],
+        ]
+      }
+      const g = cm.lever?.geometry ?? cm.coaxial!.geometry
+      const d = Math.hypot(B[0] - P[0], B[1] - P[1])
+      const f = (g.leverLength - g.pinRadius) / d
       const z = midLevel(reg.level.roller) + lift
       return [
         [P[0], P[1], z],
-        [P[0] + fx, P[1] + fy, z],
+        [P[0] + (B[0] - P[0]) * f, P[1] + (B[1] - P[1]) * f, z],
         [B[0], B[1], z],
       ]
     }
