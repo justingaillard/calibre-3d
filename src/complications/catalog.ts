@@ -113,6 +113,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Rolex GMT-Master II', 'Grand Seiko Spring Drive GMT'],
       liaison: 'Prise sur la roue des heures (minuterie), par une roue 24 h de rapport 1:2.',
     },
+    mechanism: () => import('./mechanisms/gmt'),
   },
   {
     id: 'heure-universelle',
