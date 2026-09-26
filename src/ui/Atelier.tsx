@@ -181,6 +181,10 @@ function ControlButton({ c, onChange }: { c: MechanismControl; onChange: () => v
   const on = c.kind === 'toggle' && c.value?.()
   const disabled = c.disabled?.() ?? false
   const down = () => {
+    if (c.kind === 'seek' && c.seekTo) {
+      const st = useViewer.getState()
+      st.set({ atelierSeek: c.seekTo(), atelierPlaying: true, ...(c.speed ? { atelierSpeed: c.speed } : {}) })
+    }
     c.onPress?.()
     onChange()
   }

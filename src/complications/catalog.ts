@@ -238,6 +238,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Patek Philippe 5035 (1996)', 'Patek Philippe 5396'],
       liaison: 'Même entraînement nocturne que la date (roue 24 h), plus un rouage des mois.',
     },
+    mechanism: () => import('./mechanisms/calendar').then((m) => ({ default: m.calendarFactory('annuel') })),
   },
   {
     id: 'calendrier-perpetuel',
@@ -258,6 +259,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Patek Philippe 5270 (chronographe quantième perpétuel)', 'IWC Da Vinci (1985)', 'Audemars Piguet Royal Oak Quantième Perpétuel'],
       liaison: 'Entraîné une fois par jour par la roue 24 h ; tout le programme en découle.',
     },
+    mechanism: () => import('./mechanisms/calendar'),
   },
   {
     id: 'calendrier-seculaire',

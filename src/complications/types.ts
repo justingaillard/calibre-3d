@@ -52,8 +52,13 @@ export interface MechanismContext {
 export interface MechanismControl {
   id: string
   label: string
-  /** 'press' : action immédiate ; 'hold' : actif tant qu'on maintient ; 'toggle' : bascule. */
-  kind: 'press' | 'hold' | 'toggle'
+  /**
+   * 'press' : action immédiate ; 'hold' : actif tant qu'on maintient ; 'toggle' : bascule ;
+   * 'seek' : saut de l'horloge de l'atelier vers `seekTo()` (et vitesse `speed` si donnée).
+   */
+  kind: 'press' | 'hold' | 'toggle' | 'seek'
+  seekTo?: () => number
+  speed?: number
   /** Pour 'toggle' : valeur courante. */
   value?: () => boolean
   onPress?: () => void

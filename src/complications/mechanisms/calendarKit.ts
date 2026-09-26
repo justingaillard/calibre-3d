@@ -24,18 +24,19 @@ export interface MotionWorks {
   off24: number
   /** Angle de la roue 24 h (hors calage) à s secondes après minuit : 0 à minuit, 2π/jour. */
   th24(s: number): number
+  /** Roues 24 h supplémentaires. */
+  others: { g: THREE.Group; c: Pt; off: number }[]
   update(s: number): void
 }
 
 /** Minuterie (chaussée, roue de minuterie, roue des heures) et roue 24 h placée à l'angle `a24`. */
-export function motionWorks(b: Builder, M: MaterialSet, a24: number): MotionWorks {
+export function motionWorks(b: Builder, M: MaterialSet, a24: number, aMin = deg(215), extra24: number[] = []): MotionWorks {
   const root = b.root
   const cannon = b.group(root)
   b.pinion(cannon, { leaves: 10, module: 0.1, level: [0.05, 0.2] })
   b.mesh(P.tubeGeometry(0.26, 0.38, 0.2, 1.3), M.steelPolished, cannon)
   b.part('chaussee', 'Chaussée (minutes)', cannon)
 
-  const aMin = deg(215)
   const minuteAt = polar(2.0, aMin)
   const minute = b.group(root, minuteAt[0], minuteAt[1])
   b.disc(minute, { teeth: 30, module: 0.1, level: [0.05, 0.15], material: 'brass' })
@@ -59,6 +60,15 @@ export function motionWorks(b: Builder, M: MaterialSet, a24: number): MotionWork
   const offHour = meshOffset(offMinute, 8, 32, aMin - Math.PI)
   const off24 = meshOffset(offHour, 32, 64, a24)
   const th24 = (s: number) => (TAU * s) / 86400
+  // roues 24 h supplémentaires (même rapport, autres positions autour de la roue des heures)
+  const others = extra24.map((a) => {
+    const c = polar(4.8, a)
+    const g = b.group(root, c[0], c[1])
+    const w = b.wheel(g, { teeth: 64, module: 0.1, level: [0.22, 0.34], crossings: 5 })
+    b.staff(g, -0.1, 0.62, 0.1)
+    b.part('roue24', 'Roue 24 h', w)
+    return { g, c, off: meshOffset(offHour, 32, 64, a) }
+  })
   return {
     cannon,
     minute,
@@ -67,6 +77,7 @@ export function motionWorks(b: Builder, M: MaterialSet, a24: number): MotionWork
     c24,
     off24,
     th24,
+    others,
     update(s: number) {
       const thHour = (-TAU * s) / 43200
       const thMinute = -4 * thHour
@@ -74,6 +85,7 @@ export function motionWorks(b: Builder, M: MaterialSet, a24: number): MotionWork
       minute.rotation.z = offMinute + thMinute
       hour.rotation.z = offHour + thHour
       g24.rotation.z = off24 + th24(s)
+      for (const o of others) o.g.rotation.z = o.off + th24(s)
     },
   }
 }
@@ -97,7 +109,7 @@ export function pushCW(F: Pt, C: Pt, rTip: number, rRoot: number, a0: number, p:
  * Angle local d'un doigt de la roue 24 h (rayon rf) tel que l'avance imposée atteigne `snap` à minuit
  * (la pointe de la dent passe alors le bec du sautoir, qui achève le saut).
  */
-export function solveFinger(mw: MotionWorks, rf: number, adv: (F: Pt) => number, snap: number) {
+export function solveFinger(mw: MotionWorks | { c24: Pt; off24: number }, rf: number, adv: (F: Pt) => number, snap: number) {
   const at = (phi: number): Pt => [mw.c24[0] + rf * Math.cos(phi), mw.c24[1] + rf * Math.sin(phi)]
   let prev = adv(at(0))
   const step = deg(0.2)
