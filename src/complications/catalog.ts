@@ -584,6 +584,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Grand Seiko Spring Drive (9R65)', 'A. Lange & Söhne Lange 1 (« Auf / Ab »)'],
       liaison: 'Deux prises sur le barillet : son arbre (remontage) et son tambour (marche).',
     },
+    mechanism: () => import('./mechanisms/powerReserve'),
     inVitrine: ['grand-seiko-spring-drive'],
   },
   {
