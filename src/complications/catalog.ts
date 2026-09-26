@@ -202,6 +202,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Rolex Day-Date (1956)', 'Seiko 5'],
       liaison: 'La même roue 24 h que la date, entraînée par la roue des heures.',
     },
+    mechanism: () => import('./mechanisms/date').then((m) => ({ default: m.dateFactory({ day: true }) })),
   },
   {
     id: 'grande-date',
