@@ -324,7 +324,7 @@ const factory: MechanismFactory = ({ M }) => {
     parts: b.parts,
     extent: 27.5,
     defaultSpeed: 3600,
-    tilt: 0.28,
+    tilt: 0.5,
     controls: [
       {
         id: 'instant',

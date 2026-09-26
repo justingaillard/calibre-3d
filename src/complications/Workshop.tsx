@@ -63,8 +63,8 @@ export function Workshop({ id, quality }: { id: string; quality: Quality }) {
   // pose de départ : de face, légèrement inclinée ; distance pour que le mécanisme tienne
   useEffect(() => {
     if (!mech) return
-    const tilt = mech.tilt ?? 0.32
-    controls.quat.setFromEuler(new THREE.Euler(-tilt, 0.12, 0))
+    const tilt = mech.tilt ?? 0.5
+    controls.quat.setFromEuler(new THREE.Euler(-tilt, 0.2, 0))
     controls.animateTo(controls.quat.clone())
     controls.dist = controls.distTarget = frameDistance(mech.extent * 1.12, safe, size.height)
     controls.pan.set(0, 0)

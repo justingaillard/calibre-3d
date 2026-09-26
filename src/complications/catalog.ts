@@ -325,18 +325,19 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Zenith El Primero (1969)', 'Rolex Daytona (cal. 4130)', 'A. Lange & Söhne Datograph', 'Omega Speedmaster (cal. 321)'],
       liaison: 'Prise en permanence sur la roue de secondes du rouage ; l’embrayage la relie ou non au mobile de chronographe.',
     },
+    mechanism: () => import('./mechanisms/chrono'),
     inVitrine: ['zenith-chronomaster'],
   },
   {
     id: 'chrono-came',
     name: 'Chronographe à came',
     category: 'chronographes',
-    short: 'Une came plate (navette) remplace la roue à colonnes : plus simple à produire.',
+    short: 'Une came plate découpée remplace la roue à colonnes : plus simple à produire.',
     fiche: {
       principe:
-        "Les poussoirs déplacent une came pivotante (la « navette ») et un système de leviers et de ressorts, qui jouent le même rôle que la roue à colonnes : embrayer, freiner, remettre à zéro. Moins coûteuse à fabriquer, la came donne une sensation de poussoir plus ferme. L'embrayage peut être horizontal (roue d'embrayage sur bascule), à pignon oscillant, ou vertical (disques à friction sur l'axe du chronographe, démarrage sans à-coup).",
+        "Une came plate, découpée dans une tôle d'acier, remplace la roue à colonnes taillée dans la masse : chaque pression la fait avancer d'une position (elle tourne d'un cran, ou bascule selon les calibres) et ses bosses et ses creux commandent les mêmes leviers qu'une roue à colonnes : embrayer, freiner, remettre à zéro. Moins coûteuse à fabriquer, la came donne une sensation de poussoir plus ferme. L'embrayage peut être horizontal (roue d'embrayage sur bascule), à pignon oscillant, ou vertical (disques à friction sur l'axe du chronographe, démarrage sans à-coup).",
       pieces: [
-        { nom: 'Came (navette)', role: 'Pivote à chaque pression et commande les leviers.' },
+        { nom: 'Came de commande', role: 'Avance d’une position à chaque pression et commande les leviers.' },
         { nom: 'Leviers de commande et ressorts', role: 'Transmettent les positions de la came.' },
         { nom: 'Embrayage', role: 'Horizontal, à pignon oscillant ou vertical selon le calibre.' },
       ],
@@ -344,6 +345,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Valjoux 7750', 'Omega Speedmaster (cal. 1861 et 3861)', 'Lemania 5100'],
       liaison: 'Comme la roue à colonnes : prise sur la roue de secondes, reliée ou non par l’embrayage.',
     },
+    mechanism: () => import('./mechanisms/chrono').then((m) => ({ default: m.chronoFactory({ kind: 'came' }) })),
     inVitrine: ['omega-speedmaster'],
   },
   {
@@ -359,6 +361,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Longines 13ZN (1936)', 'Breguet Type XX', 'A. Lange & Söhne Datograph'],
       liaison: 'Même liaison que le chronographe de base.',
     },
+    mechanism: () => import('./mechanisms/chrono').then((m) => ({ default: m.chronoFactory({ kind: 'colonnes', flyback: true }) })),
   },
   {
     id: 'rattrapante',
@@ -377,6 +380,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Patek Philippe 5370', 'A. Lange & Söhne Double Split'],
       liaison: 'Montée sur le mobile de chronographe, elle-même embrayé sur le rouage.',
     },
+    mechanism: () => import('./mechanisms/chrono').then((m) => ({ default: m.chronoFactory({ kind: 'colonnes', split: true }) })),
   },
   {
     id: 'foudroyante',
