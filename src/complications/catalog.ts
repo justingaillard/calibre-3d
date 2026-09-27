@@ -43,6 +43,7 @@ export const COMPLICATIONS: ComplicationDef[] = [
       montres: ['Jaeger-LeCoultre Geophysic True Second', 'Grönefeld One Hertz'],
       liaison: 'Prise sur le rouage de finissage (un mobile qui fait un tour par seconde) ; la trotteuse n’est plus menée directement par la roue de secondes.',
     },
+    mechanism: () => import('./mechanisms/deadbeat'),
   },
   {
     id: 'heure-sautante',
