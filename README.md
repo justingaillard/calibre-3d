@@ -1,5 +1,7 @@
 # Calibre — an interactive 3D explorer of watch movements
 
+[![CI](https://github.com/justingaillard/calibre-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/justingaillard/calibre-3d/actions/workflows/ci.yml)
+
 **Live demo: https://calibre.jgail.workers.dev** (interface in French)
 
 Calibre is an educational web app for understanding how a mechanical watch works. Pick a watch in the showcase, open it, and watch the movement run: gear trains turning at their real ratios, a lever escapement locking and releasing, a balance oscillating. Explode it, X-ray it, follow the energy from the mainspring to the hands.
