@@ -1,7 +1,7 @@
 /**
  * Format des fichiers de données de montre.
  *
- * Conventions (voir CLAUDE.md) :
+ * Conventions :
  *  - unités : millimètres, degrés dans les fichiers de données ;
  *  - plan XY en « vue cadran » : +X = 3 h, +Y = 12 h, origine = centre du mouvement ;
  *  - niveaux (level) : hauteur en mm au-dessus de la face côté ponts de la platine,

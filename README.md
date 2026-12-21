@@ -57,7 +57,7 @@ src/complications/  the workshop: catalogue and animated mechanisms
 src/ui/         React interface
 ```
 
-`CLAUDE.md` documents the architecture and conventions in detail; the project was built with Claude Code.
+The project was built with Claude Code.
 
 ## Credits and trademarks
 

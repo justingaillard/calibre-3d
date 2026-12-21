@@ -5,8 +5,8 @@
  *
  *   node scripts/snap.mjs "#/atelier/chrono-roue-a-colonnes" shots/chrono.png [attente_ms] [largeur] [hauteur]
  *
- * Navigateur : Chromium de Playwright (`npx playwright install --with-deps chromium`, voir CLAUDE.md,
- * « Session cloud ») ou, en local, Chrome installé : SNAP_CHROME=1.
+ * Navigateur : Chromium de Playwright (`npx playwright install --with-deps chromium`)
+ * ou, en local, Chrome installé : SNAP_CHROME=1.
  */
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
